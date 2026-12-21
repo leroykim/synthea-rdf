@@ -77,7 +77,8 @@ class GraphBuilder:
 
         self.graph = Graph()
         self.csv_dir = Path(csv_dir)
-        self.destination_dir = destination_dir
+        self.destination_dir = Path(destination_dir)
+        self.destination_dir.mkdir(parents=True, exist_ok=True)
         self.setModel(model_path)
 
     def serialize(self, destination: str):
@@ -121,7 +122,7 @@ class GraphBuilder:
             del trustscore_df
 
     def setModel(self, model_path):
-        self.graph.parse(model_path, format="n3")
+        self.graph.parse(model_path, format="turtle")
         self.graph.bind("syn", SYN)
         if self.include_dua:
             self.graph.bind("dua", DUA)
