@@ -26,6 +26,7 @@ from .resource import (
 )
 from abstract.namespace import SYN, DUA, TST
 from alive_progress import alive_bar
+from .csv_utils import SYNTHEA_CSV_DTYPES, read_synthea_csv
 
 
 def split_dataframe(df: pd.DataFrame, chunk_size: int = 500000) -> list[pd.DataFrame]:
@@ -70,11 +71,7 @@ class GraphBuilder:
             "providers.csv": self.convertProvider,
             "supplies.csv": self.convertSupply,
         }
-        self.CSV_DTYPES = {
-            "allergies.csv": {"CODE": str, "SYSTEM": str},
-            "conditions.csv": {"CODE": str, "SYSTEM": str},
-            "procedures.csv": {"CODE": str, "SYSTEM": str},
-        }
+        self.CSV_DTYPES = SYNTHEA_CSV_DTYPES
         # Optional Trustscore and DUA
         self.include_dua = include_dua
         self.include_trustscore = include_trustscore
@@ -100,10 +97,7 @@ class GraphBuilder:
                 continue
             resource_path = Path(self.csv_dir / file)
             if Path(resource_path).exists():
-                resource_df = pd.read_csv(
-                    resource_path,
-                    dtype=self.CSV_DTYPES.get(file),
-                )
+                resource_df = read_synthea_csv(resource_path, filename=file)
                 if len(resource_df.index) < chunk_size:
                     func(resource_df)
                     del resource_df

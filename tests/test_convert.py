@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 import pandas as pd
 import pytest
+from synthea_rdf.csv_utils import read_synthea_csv
 from synthea_rdf.graph import GraphBuilder
 
 MODEL_PATH = Path("./synthea_ontology/synthea_ontology.ttl")
@@ -10,11 +11,6 @@ CSV_DIR = Path(
 )
 DEST_PATH_ENV = os.environ.get("SYNTHEA_TEST_DEST_DIR")
 MAX_ROWS = int(os.environ.get("SYNTHEA_TEST_MAX_ROWS", "1000"))
-CSV_DTYPES = {
-    "allergies.csv": {"CODE": str, "SYSTEM": str},
-    "conditions.csv": {"CODE": str, "SYSTEM": str},
-    "procedures.csv": {"CODE": str, "SYSTEM": str},
-}
 
 
 @pytest.fixture
@@ -40,7 +36,7 @@ def _load_csv(filename: str) -> pd.DataFrame:
     if not csv_path.exists():
         pytest.skip(f"Synthea CSV file not found: {csv_path}")
     nrows = MAX_ROWS if MAX_ROWS > 0 else None
-    return pd.read_csv(csv_path, nrows=nrows, dtype=CSV_DTYPES.get(filename))
+    return read_synthea_csv(csv_path, filename=filename, nrows=nrows)
 
 
 def _assert_ttl_created(output_file: Path):
@@ -208,10 +204,10 @@ def test_convert_all(builder, dest_path, tmp_path):
         sliced_csv_dir = tmp_path / "csv"
         sliced_csv_dir.mkdir()
         for filename in existing_csvs:
-            pd.read_csv(
+            read_synthea_csv(
                 CSV_DIR / filename,
+                filename=filename,
                 nrows=MAX_ROWS,
-                dtype=CSV_DTYPES.get(filename),
             ).to_csv(sliced_csv_dir / filename, index=False)
         target_builder = GraphBuilder(
             csv_dir=sliced_csv_dir,

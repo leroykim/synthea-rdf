@@ -1,8 +1,6 @@
 import warnings
-import numpy as np
 from rdflib.namespace import RDF
 from alive_progress import alive_bar
-import pandas as pd
 from abstract import Resource
 from abstract.namespace import SYN
 from abstract.literal import (
@@ -41,6 +39,15 @@ from abstract.uri import (
     providerUri,
     supplyUri,
 )
+from .csv_utils import (
+    add_optional_literal,
+    add_required_literal,
+    get_required_id,
+    normalize_code,
+    normalize_float,
+    normalize_integer,
+    normalize_string,
+)
 
 # from .trust import generate_user_trust, generate_org_trust, generate_veracity
 
@@ -56,42 +63,12 @@ Issue:
 """
 
 
-def _normalize_required_string(value):
-    """Return a preserved string value, or None if missing/blank/NaN.
-
-    Avoids pandas float artifacts (e.g., ``609328004.0``) when a numeric code
-    column was inferred as float due to missing values in other rows.
-    """
-    if pd.isna(value):
+def _normalize_date_prefix(value):
+    """Return the leading YYYY-MM-DD date slice from a date/datetime string, or None."""
+    text = normalize_string(value)
+    if text is None:
         return None
-    if isinstance(value, (float, np.floating)):
-        if value.is_integer():
-            return str(int(value))
-        return str(value)
-    if isinstance(value, (int, np.integer)) and not isinstance(value, bool):
-        return str(int(value))
-    text = str(value).strip()
-    if not text or text.lower() == "nan":
-        return None
-    return text
-
-
-def _format_integer_value(value):
-    """Return an integer string representation, or None if missing/blank/NaN."""
-    if pd.isna(value):
-        return None
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, (int, np.integer)):
-        return str(int(value))
-    if isinstance(value, (float, np.floating)):
-        if value.is_integer():
-            return str(int(value))
-        return str(value)
-    text = str(value).strip()
-    if not text or text.lower() == "nan":
-        return None
-    return text
+    return text[:10]
 
 
 def _code_literal_for_system(code_str, system_str):
@@ -149,21 +126,39 @@ class Allergy(Resource):
 
         with alive_bar(rows, force_tty=True, title="Allergy Conversion") as bar:
             for index, row in self.__resource_df.iterrows():
-                # Create name of the allergy class individual
                 allergy = allergyUri(index)
-                patient = patientUri(row["PATIENT"])
-                encounter = encounterUri(row["ENCOUNTER"])
+                patient_id = get_required_id(
+                    row["PATIENT"],
+                    resource_name="Allergy",
+                    field_name="PATIENT",
+                    row_index=index,
+                )
+                encounter_id = get_required_id(
+                    row["ENCOUNTER"],
+                    resource_name="Allergy",
+                    field_name="ENCOUNTER",
+                    row_index=index,
+                )
 
                 # Data Properties
                 graph.add((allergy, RDF.type, SYN.Allergy))
-                graph.add((allergy, SYN.startDate, dateLiteral(row["START"])))
-                graph.add((allergy, SYN.patientId, urnUuidLiteral(row["PATIENT"])))
-                graph.add((allergy, SYN.encounterId, urnUuidLiteral(row["ENCOUNTER"])))
+                add_required_literal(
+                    graph,
+                    allergy,
+                    SYN.startDate,
+                    row["START"],
+                    dateLiteral,
+                    resource_name="Allergy",
+                    field_name="START",
+                    row_index=index,
+                )
+                if patient_id is not None:
+                    graph.add((allergy, SYN.patientId, urnUuidLiteral(patient_id)))
+                if encounter_id is not None:
+                    graph.add((allergy, SYN.encounterId, urnUuidLiteral(encounter_id)))
 
                 system_val = (
-                    _normalize_required_string(row["SYSTEM"])
-                    if "SYSTEM" in columns
-                    else None
+                    normalize_string(row["SYSTEM"]) if "SYSTEM" in columns else None
                 )
                 if system_val is not None:
                     graph.add((allergy, SYN.system, plainLiteral(system_val)))
@@ -174,11 +169,7 @@ class Allergy(Resource):
                         stacklevel=2,
                     )
 
-                code_val = (
-                    _normalize_required_string(row["CODE"])
-                    if "CODE" in columns
-                    else None
-                )
+                code_val = normalize_code(row["CODE"]) if "CODE" in columns else None
                 if code_val is not None:
                     graph.add(
                         (
@@ -194,13 +185,26 @@ class Allergy(Resource):
                         stacklevel=2,
                     )
 
-                graph.add((allergy, SYN.description, plainLiteral(row["DESCRIPTION"])))
+                add_required_literal(
+                    graph,
+                    allergy,
+                    SYN.description,
+                    row["DESCRIPTION"],
+                    plainLiteral,
+                    resource_name="Allergy",
+                    field_name="DESCRIPTION",
+                    row_index=index,
+                )
 
                 # Object Properties
-                graph.add((allergy, SYN.isAbout, patient))
-                graph.add((patient, SYN.hasAllergy, allergy))
-                graph.add((allergy, SYN.isDiagnosedDuring, encounter))
-                graph.add((encounter, SYN.hasDiagnosed, allergy))
+                if patient_id is not None:
+                    patient = patientUri(patient_id)
+                    graph.add((allergy, SYN.isAbout, patient))
+                    graph.add((patient, SYN.hasAllergy, allergy))
+                if encounter_id is not None:
+                    encounter = encounterUri(encounter_id)
+                    graph.add((allergy, SYN.isDiagnosedDuring, encounter))
+                    graph.add((encounter, SYN.hasDiagnosed, allergy))
 
                 bar()
 
@@ -219,36 +223,94 @@ class CarePlan(Resource):
 
     def convert(self, graph):
         rows = self.__resource_df.shape[0]
+        columns = set(self.__resource_df.columns)
         with alive_bar(rows, force_tty=True, title="CarePlan Conversion") as bar:
             for index, row in self.__resource_df.iterrows():
-                # Create name of the careplan class individual
-                careplan = carePlanUri(row["Id"])
-                patient = patientUri(row["PATIENT"])
-                encounter = encounterUri(row["ENCOUNTER"])
+                careplan_id = get_required_id(
+                    row["Id"],
+                    resource_name="CarePlan",
+                    field_name="Id",
+                    row_index=index,
+                    raise_on_missing=True,
+                )
+                careplan = carePlanUri(careplan_id)
+                patient_id = get_required_id(
+                    row["PATIENT"],
+                    resource_name="CarePlan",
+                    field_name="PATIENT",
+                    row_index=index,
+                )
+                encounter_id = get_required_id(
+                    row["ENCOUNTER"],
+                    resource_name="CarePlan",
+                    field_name="ENCOUNTER",
+                    row_index=index,
+                )
 
                 # Data Properties
                 graph.add((careplan, RDF.type, SYN.CarePlan))
-                graph.add((careplan, SYN.start, dateLiteral(row["START"])))
-                graph.add((careplan, SYN.patientId, urnUuidLiteral(row["PATIENT"])))
-                graph.add((careplan, SYN.encounterId, urnUuidLiteral(row["ENCOUNTER"])))
-                graph.add((careplan, SYN.code, snomedCtLiteral(row["CODE"])))
-                graph.add((careplan, SYN.description, plainLiteral(row["DESCRIPTION"])))
-                graph.add(
-                    (careplan, SYN.reasonCode, snomedCtLiteral(row["REASONCODE"]))
+                add_required_literal(
+                    graph,
+                    careplan,
+                    SYN.start,
+                    row["START"],
+                    dateLiteral,
+                    resource_name="CarePlan",
+                    field_name="START",
+                    row_index=index,
                 )
-                graph.add(
-                    (
+                if patient_id is not None:
+                    graph.add((careplan, SYN.patientId, urnUuidLiteral(patient_id)))
+                if encounter_id is not None:
+                    graph.add((careplan, SYN.encounterId, urnUuidLiteral(encounter_id)))
+                add_required_literal(
+                    graph,
+                    careplan,
+                    SYN.code,
+                    row["CODE"],
+                    snomedCtLiteral,
+                    resource_name="CarePlan",
+                    field_name="CODE",
+                    row_index=index,
+                    normalizer=normalize_code,
+                )
+                add_required_literal(
+                    graph,
+                    careplan,
+                    SYN.description,
+                    row["DESCRIPTION"],
+                    plainLiteral,
+                    resource_name="CarePlan",
+                    field_name="DESCRIPTION",
+                    row_index=index,
+                )
+                if "REASONCODE" in columns:
+                    add_optional_literal(
+                        graph,
+                        careplan,
+                        SYN.reasonCode,
+                        row["REASONCODE"],
+                        snomedCtLiteral,
+                        normalizer=normalize_code,
+                    )
+                if "REASONDESCRIPTION" in columns:
+                    add_optional_literal(
+                        graph,
                         careplan,
                         SYN.reasonDescription,
-                        plainLiteral(row["REASONDESCRIPTION"]),
+                        row["REASONDESCRIPTION"],
+                        plainLiteral,
                     )
-                )
 
                 # Object Properties
-                graph.add((careplan, SYN.isAbout, patient))
-                graph.add((patient, SYN.hasCarePlan, careplan))
-                graph.add((careplan, SYN.isOrderedDuring, encounter))
-                graph.add((encounter, SYN.hasOrdered, careplan))
+                if patient_id is not None:
+                    patient = patientUri(patient_id)
+                    graph.add((careplan, SYN.isAbout, patient))
+                    graph.add((patient, SYN.hasCarePlan, careplan))
+                if encounter_id is not None:
+                    encounter = encounterUri(encounter_id)
+                    graph.add((careplan, SYN.isOrderedDuring, encounter))
+                    graph.add((encounter, SYN.hasOrdered, careplan))
 
                 bar()
 
@@ -271,98 +333,100 @@ class Claim(Resource):
             - [x] syn:Claim syn:hasTransaction syn:ClaimTransaction
         """
         rows = self.__resource_df.shape[0]
+        columns = set(self.__resource_df.columns)
+        diagnosis_fields = [
+            (f"DIAGNOSIS{i}", getattr(SYN, f"diagnosis{i}")) for i in range(1, 9)
+        ]
         with alive_bar(rows, force_tty=True, title="Claim Conversion") as bar:
             for index, row in self.__resource_df.iterrows():
-                # Create name of the claim class individual
-                claim = claimUri(row["Id"])
-                patient = patientUri(row["PATIENTID"])
-                provider = providerUri(row["PROVIDERID"])
+                claim_id = get_required_id(
+                    row["Id"],
+                    resource_name="Claim",
+                    field_name="Id",
+                    row_index=index,
+                    raise_on_missing=True,
+                )
+                claim = claimUri(claim_id)
+                patient_id = get_required_id(
+                    row["PATIENTID"],
+                    resource_name="Claim",
+                    field_name="PATIENTID",
+                    row_index=index,
+                )
+                provider_id = get_required_id(
+                    row["PROVIDERID"],
+                    resource_name="Claim",
+                    field_name="PROVIDERID",
+                    row_index=index,
+                )
 
                 # Data Properties
                 graph.add((claim, RDF.type, SYN.Claim))
-                graph.add((claim, SYN.id, urnUuidLiteral(row["Id"])))
-                graph.add((claim, SYN.patientId, urnUuidLiteral(row["PATIENTID"])))
-                graph.add((claim, SYN.providerId, urnUuidLiteral(row["PROVIDERID"])))
-                graph.add(
-                    (claim, SYN.departmentId, urnUuidLiteral(row["DEPARTMENTID"]))
+                graph.add((claim, SYN.id, urnUuidLiteral(claim_id)))
+                if patient_id is not None:
+                    graph.add((claim, SYN.patientId, urnUuidLiteral(patient_id)))
+                if provider_id is not None:
+                    graph.add((claim, SYN.providerId, urnUuidLiteral(provider_id)))
+                add_required_literal(
+                    graph,
+                    claim,
+                    SYN.departmentId,
+                    row["DEPARTMENTID"],
+                    urnUuidLiteral,
+                    resource_name="Claim",
+                    field_name="DEPARTMENTID",
+                    row_index=index,
                 )
-                graph.add(
-                    (
-                        claim,
-                        SYN.patientDepartmentId,
-                        urnUuidLiteral(row["PATIENTDEPARTMENTID"]),
-                    )
+                add_required_literal(
+                    graph,
+                    claim,
+                    SYN.patientDepartmentId,
+                    row["PATIENTDEPARTMENTID"],
+                    urnUuidLiteral,
+                    resource_name="Claim",
+                    field_name="PATIENTDEPARTMENTID",
+                    row_index=index,
                 )
-                graph.add(
-                    (
-                        claim,
-                        SYN.diagnosis1,
-                        snomedCtLiteral(row["DIAGNOSIS1"]),
-                    )
+                for csv_col, predicate in diagnosis_fields:
+                    if csv_col in columns:
+                        add_optional_literal(
+                            graph,
+                            claim,
+                            predicate,
+                            row[csv_col],
+                            snomedCtLiteral,
+                            normalizer=normalize_code,
+                        )
+                add_required_literal(
+                    graph,
+                    claim,
+                    SYN.currentIllnessDate,
+                    row["CURRENTILLNESSDATE"],
+                    dateTimeLiteral,
+                    resource_name="Claim",
+                    field_name="CURRENTILLNESSDATE",
+                    row_index=index,
                 )
-                graph.add(
-                    (
-                        claim,
-                        SYN.diagnosis2,
-                        snomedCtLiteral(row["DIAGNOSIS2"]),
-                    )
+                add_required_literal(
+                    graph,
+                    claim,
+                    SYN.serviceDate,
+                    row["SERVICEDATE"],
+                    dateTimeLiteral,
+                    resource_name="Claim",
+                    field_name="SERVICEDATE",
+                    row_index=index,
                 )
-                graph.add(
-                    (
-                        claim,
-                        SYN.diagnosis3,
-                        snomedCtLiteral(row["DIAGNOSIS3"]),
-                    )
-                )
-                graph.add(
-                    (
-                        claim,
-                        SYN.diagnosis4,
-                        snomedCtLiteral(row["DIAGNOSIS4"]),
-                    )
-                )
-                graph.add(
-                    (
-                        claim,
-                        SYN.diagnosis5,
-                        snomedCtLiteral(row["DIAGNOSIS5"]),
-                    )
-                )
-                graph.add(
-                    (
-                        claim,
-                        SYN.diagnosis6,
-                        snomedCtLiteral(row["DIAGNOSIS6"]),
-                    )
-                )
-                graph.add(
-                    (
-                        claim,
-                        SYN.diagnosis7,
-                        snomedCtLiteral(row["DIAGNOSIS7"]),
-                    )
-                )
-                graph.add(
-                    (
-                        claim,
-                        SYN.diagnosis8,
-                        snomedCtLiteral(row["DIAGNOSIS8"]),
-                    )
-                )
-                graph.add(
-                    (
-                        claim,
-                        SYN.currentIllnessDate,
-                        dateTimeLiteral(row["CURRENTILLNESSDATE"]),
-                    )
-                )
-                graph.add((claim, SYN.serviceDate, dateTimeLiteral(row["SERVICEDATE"])))
 
                 # Object Properties
-                graph.add((claim, SYN.isAssociatedWith, patient))
-                graph.add((patient, SYN.hasClaim, claim))
-                graph.add((claim, SYN.isFiledBy, provider))
-                graph.add((provider, SYN.hasFiled, claim))
+                if patient_id is not None:
+                    patient = patientUri(patient_id)
+                    graph.add((claim, SYN.isAssociatedWith, patient))
+                    graph.add((patient, SYN.hasClaim, claim))
+                if provider_id is not None:
+                    provider = providerUri(provider_id)
+                    graph.add((claim, SYN.isFiledBy, provider))
+                    graph.add((provider, SYN.hasFiled, claim))
 
                 bar()
 
@@ -385,57 +449,111 @@ class ClaimTransaction(Resource):
             rows, force_tty=True, title="ClaimTransaction Conversion"
         ) as bar:
             for index, row in self.__resource_df.iterrows():
-                # Create name of the claimtransaction class individual
-                claimtransaction = claimTransactionUri(row["ID"])
-                claim = claimUri(row["CLAIMID"])
-                patient = patientUri(row["PATIENTID"])
-                provider = providerUri(row["PROVIDERID"])
-                organization = organizationUri(row["PLACEOFSERVICE"])
+                tx_id = get_required_id(
+                    row["ID"],
+                    resource_name="ClaimTransaction",
+                    field_name="ID",
+                    row_index=index,
+                    raise_on_missing=True,
+                )
+                claimtransaction = claimTransactionUri(tx_id)
+                claim_id = get_required_id(
+                    row["CLAIMID"],
+                    resource_name="ClaimTransaction",
+                    field_name="CLAIMID",
+                    row_index=index,
+                )
+                patient_id = get_required_id(
+                    row["PATIENTID"],
+                    resource_name="ClaimTransaction",
+                    field_name="PATIENTID",
+                    row_index=index,
+                )
+                provider_id = get_required_id(
+                    row["PROVIDERID"],
+                    resource_name="ClaimTransaction",
+                    field_name="PROVIDERID",
+                    row_index=index,
+                )
+                org_id = get_required_id(
+                    row["PLACEOFSERVICE"],
+                    resource_name="ClaimTransaction",
+                    field_name="PLACEOFSERVICE",
+                    row_index=index,
+                )
 
                 # Data Properties
                 graph.add((claimtransaction, RDF.type, SYN.ClaimTransaction))
-                graph.add((claimtransaction, SYN.id, urnUuidLiteral(row["ID"])))
-                graph.add(
-                    (claimtransaction, SYN.claimId, urnUuidLiteral(row["CLAIMID"]))
-                )
-                graph.add(
-                    (claimtransaction, SYN.chargeId, urnUuidLiteral(row["CHARGEID"]))
-                )
-                graph.add(
-                    (claimtransaction, SYN.patientId, urnUuidLiteral(row["PATIENTID"]))
-                )
-                graph.add((claimtransaction, SYN.type, plainLiteral(row["TYPE"])))
-                graph.add(
-                    (
-                        claimtransaction,
-                        SYN.placeOfService,
-                        urnUuidLiteral(row["PLACEOFSERVICE"]),
+                graph.add((claimtransaction, SYN.id, urnUuidLiteral(tx_id)))
+                if claim_id is not None:
+                    graph.add(
+                        (claimtransaction, SYN.claimId, urnUuidLiteral(claim_id))
                     )
+                add_required_literal(
+                    graph,
+                    claimtransaction,
+                    SYN.chargeId,
+                    row["CHARGEID"],
+                    urnUuidLiteral,
+                    resource_name="ClaimTransaction",
+                    field_name="CHARGEID",
+                    row_index=index,
                 )
-                graph.add(
-                    (
-                        claimtransaction,
-                        SYN.procedureCode,
-                        snomedCtLiteral(row["PROCEDURECODE"]),
+                if patient_id is not None:
+                    graph.add(
+                        (claimtransaction, SYN.patientId, urnUuidLiteral(patient_id))
                     )
+                add_required_literal(
+                    graph,
+                    claimtransaction,
+                    SYN.type,
+                    row["TYPE"],
+                    plainLiteral,
+                    resource_name="ClaimTransaction",
+                    field_name="TYPE",
+                    row_index=index,
                 )
-                graph.add(
-                    (
-                        claimtransaction,
-                        SYN.providerId,
-                        urnUuidLiteral(row["PROVIDERID"]),
+                if org_id is not None:
+                    graph.add(
+                        (
+                            claimtransaction,
+                            SYN.placeOfService,
+                            urnUuidLiteral(org_id),
+                        )
                     )
+                add_required_literal(
+                    graph,
+                    claimtransaction,
+                    SYN.procedureCode,
+                    row["PROCEDURECODE"],
+                    snomedCtLiteral,
+                    resource_name="ClaimTransaction",
+                    field_name="PROCEDURECODE",
+                    row_index=index,
+                    normalizer=normalize_code,
                 )
+                if provider_id is not None:
+                    graph.add(
+                        (claimtransaction, SYN.providerId, urnUuidLiteral(provider_id))
+                    )
 
                 # Object Properties
-                graph.add((claimtransaction, SYN.isTransactionFor, claim))
-                graph.add((claim, SYN.hasTransaction, claimtransaction))
-                graph.add((claimtransaction, SYN.isAssociatedWith, patient))
-                graph.add((patient, SYN.hasClaimTransaction, claimtransaction))
-                graph.add((claimtransaction, SYN.isAssociatedWith, provider))
-                graph.add((provider, SYN.hasClaimTransaction, claimtransaction))
-                graph.add((claimtransaction, SYN.hasPlaceOfService, organization))
-                graph.add((organization, SYN.hasClaimTransaction, claimtransaction))
+                if claim_id is not None:
+                    claim = claimUri(claim_id)
+                    graph.add((claimtransaction, SYN.isTransactionFor, claim))
+                    graph.add((claim, SYN.hasTransaction, claimtransaction))
+                if patient_id is not None:
+                    patient = patientUri(patient_id)
+                    graph.add((claimtransaction, SYN.isAssociatedWith, patient))
+                    graph.add((patient, SYN.hasClaimTransaction, claimtransaction))
+                if provider_id is not None:
+                    provider = providerUri(provider_id)
+                    graph.add((claimtransaction, SYN.isAssociatedWith, provider))
+                    graph.add((provider, SYN.hasClaimTransaction, claimtransaction))
+                if org_id is not None:
+                    organization = organizationUri(org_id)
+                    graph.add((claimtransaction, SYN.hasPlaceOfService, organization))
+                    graph.add((organization, SYN.hasClaimTransaction, claimtransaction))
 
                 bar()
 
@@ -464,23 +582,41 @@ class Condition(Resource):
 
         with alive_bar(rows, force_tty=True, title="Condition Conversion") as bar:
             for index, row in self.__resource_df.iterrows():
-                # Create name of the condition class individual
                 condition = conditionUri(index)
-                patient = patientUri(row["PATIENT"])
-                encounter = encounterUri(row["ENCOUNTER"])
+                patient_id = get_required_id(
+                    row["PATIENT"],
+                    resource_name="Condition",
+                    field_name="PATIENT",
+                    row_index=index,
+                )
+                encounter_id = get_required_id(
+                    row["ENCOUNTER"],
+                    resource_name="Condition",
+                    field_name="ENCOUNTER",
+                    row_index=index,
+                )
 
                 # Data Properties
                 graph.add((condition, RDF.type, SYN.Condition))
-                graph.add((condition, SYN.startDate, dateLiteral(row["START"])))
-                graph.add((condition, SYN.patientId, urnUuidLiteral(row["PATIENT"])))
-                graph.add(
-                    (condition, SYN.encounterId, urnUuidLiteral(row["ENCOUNTER"]))
+                add_required_literal(
+                    graph,
+                    condition,
+                    SYN.startDate,
+                    row["START"],
+                    dateLiteral,
+                    resource_name="Condition",
+                    field_name="START",
+                    row_index=index,
                 )
+                if patient_id is not None:
+                    graph.add((condition, SYN.patientId, urnUuidLiteral(patient_id)))
+                if encounter_id is not None:
+                    graph.add(
+                        (condition, SYN.encounterId, urnUuidLiteral(encounter_id))
+                    )
 
                 system_val = (
-                    _normalize_required_string(row["SYSTEM"])
-                    if "SYSTEM" in columns
-                    else None
+                    normalize_string(row["SYSTEM"]) if "SYSTEM" in columns else None
                 )
                 if system_val is not None:
                     graph.add((condition, SYN.system, plainLiteral(system_val)))
@@ -491,7 +627,7 @@ class Condition(Resource):
                         stacklevel=2,
                     )
 
-                code_val = _normalize_required_string(row["CODE"])
+                code_val = normalize_code(row["CODE"])
                 if code_val is not None:
                     graph.add(
                         (
@@ -507,15 +643,26 @@ class Condition(Resource):
                         stacklevel=2,
                     )
 
-                graph.add(
-                    (condition, SYN.description, plainLiteral(row["DESCRIPTION"]))
+                add_required_literal(
+                    graph,
+                    condition,
+                    SYN.description,
+                    row["DESCRIPTION"],
+                    plainLiteral,
+                    resource_name="Condition",
+                    field_name="DESCRIPTION",
+                    row_index=index,
                 )
 
                 # Object Properties
-                graph.add((condition, SYN.isAbout, patient))
-                graph.add((patient, SYN.hasHistoryOf, condition))
-                graph.add((condition, SYN.isDiagnosedDuring, encounter))
-                graph.add((encounter, SYN.hasDiagnosed, condition))
+                if patient_id is not None:
+                    patient = patientUri(patient_id)
+                    graph.add((condition, SYN.isAbout, patient))
+                    graph.add((patient, SYN.hasHistoryOf, condition))
+                if encounter_id is not None:
+                    encounter = encounterUri(encounter_id)
+                    graph.add((condition, SYN.isDiagnosedDuring, encounter))
+                    graph.add((encounter, SYN.hasDiagnosed, condition))
 
                 bar()
 
@@ -536,25 +683,77 @@ class Device(Resource):
         rows = self.__resource_df.shape[0]
         with alive_bar(rows, force_tty=True, title="Device Conversion") as bar:
             for index, row in self.__resource_df.iterrows():
-                # Create name of the device class individual
                 device = deviceUri(index)
-                patient = patientUri(row["PATIENT"])
-                encounter = encounterUri(row["ENCOUNTER"])
+                patient_id = get_required_id(
+                    row["PATIENT"],
+                    resource_name="Device",
+                    field_name="PATIENT",
+                    row_index=index,
+                )
+                encounter_id = get_required_id(
+                    row["ENCOUNTER"],
+                    resource_name="Device",
+                    field_name="ENCOUNTER",
+                    row_index=index,
+                )
 
                 # Data Properties
                 graph.add((device, RDF.type, SYN.Device))
-                graph.add((device, SYN.startDateTime, dateTimeLiteral(row["START"])))
-                graph.add((device, SYN.patientId, urnUuidLiteral(row["PATIENT"])))
-                graph.add((device, SYN.encounterId, urnUuidLiteral(row["ENCOUNTER"])))
-                graph.add((device, SYN.code, snomedCtLiteral(row["CODE"])))
-                graph.add((device, SYN.description, plainLiteral(row["DESCRIPTION"])))
-                graph.add((device, SYN.udi, fdaUdiLiteral(row["UDI"])))
+                add_required_literal(
+                    graph,
+                    device,
+                    SYN.startDateTime,
+                    row["START"],
+                    dateTimeLiteral,
+                    resource_name="Device",
+                    field_name="START",
+                    row_index=index,
+                )
+                if patient_id is not None:
+                    graph.add((device, SYN.patientId, urnUuidLiteral(patient_id)))
+                if encounter_id is not None:
+                    graph.add((device, SYN.encounterId, urnUuidLiteral(encounter_id)))
+                add_required_literal(
+                    graph,
+                    device,
+                    SYN.code,
+                    row["CODE"],
+                    snomedCtLiteral,
+                    resource_name="Device",
+                    field_name="CODE",
+                    row_index=index,
+                    normalizer=normalize_code,
+                )
+                add_required_literal(
+                    graph,
+                    device,
+                    SYN.description,
+                    row["DESCRIPTION"],
+                    plainLiteral,
+                    resource_name="Device",
+                    field_name="DESCRIPTION",
+                    row_index=index,
+                )
+                add_required_literal(
+                    graph,
+                    device,
+                    SYN.udi,
+                    row["UDI"],
+                    fdaUdiLiteral,
+                    resource_name="Device",
+                    field_name="UDI",
+                    row_index=index,
+                )
 
                 # Object Properties
-                graph.add((device, SYN.hasMeasured, patient))
-                graph.add((patient, SYN.isMeasuredBy, device))
-                graph.add((device, SYN.isOrderedDuring, encounter))
-                graph.add((encounter, SYN.hasOrdered, device))
+                if patient_id is not None:
+                    patient = patientUri(patient_id)
+                    graph.add((device, SYN.hasMeasured, patient))
+                    graph.add((patient, SYN.isMeasuredBy, device))
+                if encounter_id is not None:
+                    encounter = encounterUri(encounter_id)
+                    graph.add((device, SYN.isOrderedDuring, encounter))
+                    graph.add((encounter, SYN.hasOrdered, device))
 
                 bar()
 
@@ -573,68 +772,158 @@ class Encounter(Resource):
 
     def convert(self, graph):
         rows = self.__resource_df.shape[0]
+        columns = set(self.__resource_df.columns)
         # veracity = generate_veracity(rows)
         with alive_bar(rows, force_tty=True, title="Encounter Conversion") as bar:
             for index, row in self.__resource_df.iterrows():
-                # Create name of the encounter class individual
-                encounter = encounterUri(row["Id"])
-                organization = organizationUri(row["ORGANIZATION"])
-                patient = patientUri(row["PATIENT"])
-                provider = providerUri(row["PROVIDER"])
-                payer = payerUri(row["PAYER"])
+                encounter_id = get_required_id(
+                    row["Id"],
+                    resource_name="Encounter",
+                    field_name="Id",
+                    row_index=index,
+                    raise_on_missing=True,
+                )
+                encounter = encounterUri(encounter_id)
+                org_id = get_required_id(
+                    row["ORGANIZATION"],
+                    resource_name="Encounter",
+                    field_name="ORGANIZATION",
+                    row_index=index,
+                )
+                patient_id = get_required_id(
+                    row["PATIENT"],
+                    resource_name="Encounter",
+                    field_name="PATIENT",
+                    row_index=index,
+                )
+                provider_id = get_required_id(
+                    row["PROVIDER"],
+                    resource_name="Encounter",
+                    field_name="PROVIDER",
+                    row_index=index,
+                )
+                payer_id = get_required_id(
+                    row["PAYER"],
+                    resource_name="Encounter",
+                    field_name="PAYER",
+                    row_index=index,
+                )
 
                 # Data Properties
                 graph.add((encounter, RDF.type, SYN.Encounter))
-                graph.add((encounter, SYN.id, urnUuidLiteral(row["Id"])))
-                graph.add((encounter, SYN.startDateTime, dateTimeLiteral(row["START"])))
-                graph.add((encounter, SYN.patientId, urnUuidLiteral(row["PATIENT"])))
-                graph.add(
-                    (encounter, SYN.organizationId, urnUuidLiteral(row["ORGANIZATION"]))
+                graph.add((encounter, SYN.id, urnUuidLiteral(encounter_id)))
+                add_required_literal(
+                    graph,
+                    encounter,
+                    SYN.startDateTime,
+                    row["START"],
+                    dateTimeLiteral,
+                    resource_name="Encounter",
+                    field_name="START",
+                    row_index=index,
                 )
-                graph.add((encounter, SYN.providerId, urnUuidLiteral(row["PROVIDER"])))
-                graph.add((encounter, SYN.payerId, urnUuidLiteral(row["PAYER"])))
-                graph.add(
-                    (encounter, SYN.encounterClass, plainLiteral(row["ENCOUNTERCLASS"]))
+                if patient_id is not None:
+                    graph.add((encounter, SYN.patientId, urnUuidLiteral(patient_id)))
+                if org_id is not None:
+                    graph.add((encounter, SYN.organizationId, urnUuidLiteral(org_id)))
+                if provider_id is not None:
+                    graph.add((encounter, SYN.providerId, urnUuidLiteral(provider_id)))
+                if payer_id is not None:
+                    graph.add((encounter, SYN.payerId, urnUuidLiteral(payer_id)))
+                add_required_literal(
+                    graph,
+                    encounter,
+                    SYN.encounterClass,
+                    row["ENCOUNTERCLASS"],
+                    plainLiteral,
+                    resource_name="Encounter",
+                    field_name="ENCOUNTERCLASS",
+                    row_index=index,
                 )
-                graph.add((encounter, SYN.code, snomedCtLiteral(row["CODE"])))
-                graph.add(
-                    (encounter, SYN.description, plainLiteral(row["DESCRIPTION"]))
+                add_required_literal(
+                    graph,
+                    encounter,
+                    SYN.code,
+                    row["CODE"],
+                    snomedCtLiteral,
+                    resource_name="Encounter",
+                    field_name="CODE",
+                    row_index=index,
+                    normalizer=normalize_code,
                 )
-                graph.add(
-                    (
-                        encounter,
-                        SYN.baseEncounterCost,
-                        floatLiteral(row["BASE_ENCOUNTER_COST"]),
-                    )
+                add_required_literal(
+                    graph,
+                    encounter,
+                    SYN.description,
+                    row["DESCRIPTION"],
+                    plainLiteral,
+                    resource_name="Encounter",
+                    field_name="DESCRIPTION",
+                    row_index=index,
                 )
-                graph.add(
-                    (
-                        encounter,
-                        SYN.totalClaimCost,
-                        floatLiteral(row["TOTAL_CLAIM_COST"]),
-                    )
+                add_required_literal(
+                    graph,
+                    encounter,
+                    SYN.baseEncounterCost,
+                    row["BASE_ENCOUNTER_COST"],
+                    floatLiteral,
+                    resource_name="Encounter",
+                    field_name="BASE_ENCOUNTER_COST",
+                    row_index=index,
+                    normalizer=normalize_float,
                 )
-                graph.add(
-                    (encounter, SYN.payerCoverage, floatLiteral(row["PAYER_COVERAGE"]))
+                add_required_literal(
+                    graph,
+                    encounter,
+                    SYN.totalClaimCost,
+                    row["TOTAL_CLAIM_COST"],
+                    floatLiteral,
+                    resource_name="Encounter",
+                    field_name="TOTAL_CLAIM_COST",
+                    row_index=index,
+                    normalizer=normalize_float,
+                )
+                add_required_literal(
+                    graph,
+                    encounter,
+                    SYN.payerCoverage,
+                    row["PAYER_COVERAGE"],
+                    floatLiteral,
+                    resource_name="Encounter",
+                    field_name="PAYER_COVERAGE",
+                    row_index=index,
+                    normalizer=normalize_float,
                 )
 
                 # Object Properties
-                graph.add((encounter, SYN.hasPatient, patient))
-                graph.add((encounter, SYN.isPerformedAt, organization))
-                graph.add((encounter, SYN.isPerformedBy, provider))
-                graph.add((provider, SYN.hasPerformed, encounter))
-                graph.add((encounter, SYN.isCoveredBy, payer))
+                if patient_id is not None:
+                    graph.add((encounter, SYN.hasPatient, patientUri(patient_id)))
+                if org_id is not None:
+                    graph.add((encounter, SYN.isPerformedAt, organizationUri(org_id)))
+                if provider_id is not None:
+                    provider = providerUri(provider_id)
+                    graph.add((encounter, SYN.isPerformedBy, provider))
+                    graph.add((provider, SYN.hasPerformed, encounter))
+                if payer_id is not None:
+                    graph.add((encounter, SYN.isCoveredBy, payerUri(payer_id)))
 
-                graph.add(
-                    (encounter, SYN.reasonCode, snomedCtLiteral(row["REASONCODE"]))
-                )
-                graph.add(
-                    (
+                if "REASONCODE" in columns:
+                    add_optional_literal(
+                        graph,
+                        encounter,
+                        SYN.reasonCode,
+                        row["REASONCODE"],
+                        snomedCtLiteral,
+                        normalizer=normalize_code,
+                    )
+                if "REASONDESCRIPTION" in columns:
+                    add_optional_literal(
+                        graph,
                         encounter,
                         SYN.reasonDescription,
-                        plainLiteral(row["REASONDESCRIPTION"]),
+                        row["REASONDESCRIPTION"],
+                        plainLiteral,
                     )
-                )
 
                 bar()
 
@@ -660,78 +949,154 @@ class ImagingStudy(Resource):
         rows = self.__resource_df.shape[0]
         with alive_bar(rows, force_tty=True, title="ImagingStudy Conversion") as bar:
             for index, row in self.__resource_df.iterrows():
-                # Create name of the imagingstudy class individual
                 imagingstudy = imagingStudyUri(index)
-                patient = patientUri(row["PATIENT"])
-                encounter = encounterUri(row["ENCOUNTER"])
+                patient_id = get_required_id(
+                    row["PATIENT"],
+                    resource_name="ImagingStudy",
+                    field_name="PATIENT",
+                    row_index=index,
+                )
+                encounter_id = get_required_id(
+                    row["ENCOUNTER"],
+                    resource_name="ImagingStudy",
+                    field_name="ENCOUNTER",
+                    row_index=index,
+                )
 
                 # Data Properties
                 graph.add((imagingstudy, RDF.type, SYN.ImagingStudy))
-                graph.add((imagingstudy, SYN.id, urnUuidLiteral(row["Id"])))
-                graph.add((imagingstudy, SYN.dateTime, dateTimeLiteral(row["DATE"])))
-                graph.add((imagingstudy, SYN.patientId, urnUuidLiteral(row["PATIENT"])))
-                graph.add(
-                    (imagingstudy, SYN.encounterId, urnUuidLiteral(row["ENCOUNTER"]))
+                add_required_literal(
+                    graph,
+                    imagingstudy,
+                    SYN.id,
+                    row["Id"],
+                    urnUuidLiteral,
+                    resource_name="ImagingStudy",
+                    field_name="Id",
+                    row_index=index,
                 )
-                graph.add(
-                    (imagingstudy, SYN.seriesUid, dicomUidLiteral(row["SERIES_UID"]))
+                add_required_literal(
+                    graph,
+                    imagingstudy,
+                    SYN.dateTime,
+                    row["DATE"],
+                    dateTimeLiteral,
+                    resource_name="ImagingStudy",
+                    field_name="DATE",
+                    row_index=index,
                 )
-                graph.add(
-                    (
-                        imagingstudy,
-                        SYN.bodySiteCode,
-                        snomedCtLiteral(row["BODYSITE_CODE"]),
+                if patient_id is not None:
+                    graph.add(
+                        (imagingstudy, SYN.patientId, urnUuidLiteral(patient_id))
                     )
-                )
-                graph.add(
-                    (
-                        imagingstudy,
-                        SYN.bodySiteDescription,
-                        plainLiteral(row["BODYSITE_DESCRIPTION"]),
+                if encounter_id is not None:
+                    graph.add(
+                        (imagingstudy, SYN.encounterId, urnUuidLiteral(encounter_id))
                     )
+                add_required_literal(
+                    graph,
+                    imagingstudy,
+                    SYN.seriesUid,
+                    row["SERIES_UID"],
+                    dicomUidLiteral,
+                    resource_name="ImagingStudy",
+                    field_name="SERIES_UID",
+                    row_index=index,
                 )
-                graph.add(
-                    (
-                        imagingstudy,
-                        SYN.modalityCode,
-                        dicomDcmLiteral(row["MODALITY_CODE"]),
-                    )
+                add_required_literal(
+                    graph,
+                    imagingstudy,
+                    SYN.bodySiteCode,
+                    row["BODYSITE_CODE"],
+                    snomedCtLiteral,
+                    resource_name="ImagingStudy",
+                    field_name="BODYSITE_CODE",
+                    row_index=index,
+                    normalizer=normalize_code,
                 )
-                graph.add(
-                    (
-                        imagingstudy,
-                        SYN.modalityDescription,
-                        plainLiteral(row["MODALITY_DESCRIPTION"]),
-                    )
+                add_required_literal(
+                    graph,
+                    imagingstudy,
+                    SYN.bodySiteDescription,
+                    row["BODYSITE_DESCRIPTION"],
+                    plainLiteral,
+                    resource_name="ImagingStudy",
+                    field_name="BODYSITE_DESCRIPTION",
+                    row_index=index,
                 )
-                graph.add(
-                    (
-                        imagingstudy,
-                        SYN.instanceUid,
-                        dicomUidLiteral(row["INSTANCE_UID"]),
-                    )
+                add_required_literal(
+                    graph,
+                    imagingstudy,
+                    SYN.modalityCode,
+                    row["MODALITY_CODE"],
+                    dicomDcmLiteral,
+                    resource_name="ImagingStudy",
+                    field_name="MODALITY_CODE",
+                    row_index=index,
+                    normalizer=normalize_code,
                 )
-                graph.add((imagingstudy, SYN.sopCode, dicomSopLiteral(row["SOP_CODE"])))
-                graph.add(
-                    (
-                        imagingstudy,
-                        SYN.sopDescription,
-                        plainLiteral(row["SOP_DESCRIPTION"]),
-                    )
+                add_required_literal(
+                    graph,
+                    imagingstudy,
+                    SYN.modalityDescription,
+                    row["MODALITY_DESCRIPTION"],
+                    plainLiteral,
+                    resource_name="ImagingStudy",
+                    field_name="MODALITY_DESCRIPTION",
+                    row_index=index,
                 )
-                graph.add(
-                    (
-                        imagingstudy,
-                        SYN.procedureCode,
-                        snomedCtLiteral(row["PROCEDURE_CODE"]),
-                    )
+                add_required_literal(
+                    graph,
+                    imagingstudy,
+                    SYN.instanceUid,
+                    row["INSTANCE_UID"],
+                    dicomUidLiteral,
+                    resource_name="ImagingStudy",
+                    field_name="INSTANCE_UID",
+                    row_index=index,
+                )
+                add_required_literal(
+                    graph,
+                    imagingstudy,
+                    SYN.sopCode,
+                    row["SOP_CODE"],
+                    dicomSopLiteral,
+                    resource_name="ImagingStudy",
+                    field_name="SOP_CODE",
+                    row_index=index,
+                    normalizer=normalize_code,
+                )
+                add_required_literal(
+                    graph,
+                    imagingstudy,
+                    SYN.sopDescription,
+                    row["SOP_DESCRIPTION"],
+                    plainLiteral,
+                    resource_name="ImagingStudy",
+                    field_name="SOP_DESCRIPTION",
+                    row_index=index,
+                )
+                add_required_literal(
+                    graph,
+                    imagingstudy,
+                    SYN.procedureCode,
+                    row["PROCEDURE_CODE"],
+                    snomedCtLiteral,
+                    resource_name="ImagingStudy",
+                    field_name="PROCEDURE_CODE",
+                    row_index=index,
+                    normalizer=normalize_code,
                 )
 
                 # Object Properties
-                graph.add((imagingstudy, SYN.isAbout, patient))
-                graph.add((patient, SYN.hasHistoryOf, imagingstudy))
-                graph.add((imagingstudy, SYN.isOrderedDuring, encounter))
-                graph.add((encounter, SYN.hasOrdered, imagingstudy))
+                if patient_id is not None:
+                    patient = patientUri(patient_id)
+                    graph.add((imagingstudy, SYN.isAbout, patient))
+                    graph.add((patient, SYN.hasHistoryOf, imagingstudy))
+                if encounter_id is not None:
+                    encounter = encounterUri(encounter_id)
+                    graph.add((imagingstudy, SYN.isOrderedDuring, encounter))
+                    graph.add((encounter, SYN.hasOrdered, imagingstudy))
 
                 bar()
 
@@ -752,29 +1117,82 @@ class Immunization(Resource):
         rows = self.__resource_df.shape[0]
         with alive_bar(rows, force_tty=True, title="Immunization Conversion") as bar:
             for index, row in self.__resource_df.iterrows():
-                # Create name of the immunization class individual
                 immunization = immunizationUri(index)
-                patient = patientUri(row["PATIENT"])
-                encounter = encounterUri(row["ENCOUNTER"])
+                patient_id = get_required_id(
+                    row["PATIENT"],
+                    resource_name="Immunization",
+                    field_name="PATIENT",
+                    row_index=index,
+                )
+                encounter_id = get_required_id(
+                    row["ENCOUNTER"],
+                    resource_name="Immunization",
+                    field_name="ENCOUNTER",
+                    row_index=index,
+                )
 
                 # Data Properties
                 graph.add((immunization, RDF.type, SYN.Immunization))
-                graph.add((immunization, SYN.dateTime, dateTimeLiteral(row["DATE"])))
-                graph.add((immunization, SYN.patientId, urnUuidLiteral(row["PATIENT"])))
-                graph.add(
-                    (immunization, SYN.encounterId, urnUuidLiteral(row["ENCOUNTER"]))
+                add_required_literal(
+                    graph,
+                    immunization,
+                    SYN.dateTime,
+                    row["DATE"],
+                    dateTimeLiteral,
+                    resource_name="Immunization",
+                    field_name="DATE",
+                    row_index=index,
                 )
-                graph.add((immunization, SYN.code, hl7CvxLiteral(row["CODE"])))
-                graph.add(
-                    (immunization, SYN.description, plainLiteral(row["DESCRIPTION"]))
+                if patient_id is not None:
+                    graph.add(
+                        (immunization, SYN.patientId, urnUuidLiteral(patient_id))
+                    )
+                if encounter_id is not None:
+                    graph.add(
+                        (immunization, SYN.encounterId, urnUuidLiteral(encounter_id))
+                    )
+                add_required_literal(
+                    graph,
+                    immunization,
+                    SYN.code,
+                    row["CODE"],
+                    hl7CvxLiteral,
+                    resource_name="Immunization",
+                    field_name="CODE",
+                    row_index=index,
+                    normalizer=normalize_code,
                 )
-                graph.add((immunization, SYN.cost, floatLiteral(row["BASE_COST"])))
+                add_required_literal(
+                    graph,
+                    immunization,
+                    SYN.description,
+                    row["DESCRIPTION"],
+                    plainLiteral,
+                    resource_name="Immunization",
+                    field_name="DESCRIPTION",
+                    row_index=index,
+                )
+                add_required_literal(
+                    graph,
+                    immunization,
+                    SYN.cost,
+                    row["BASE_COST"],
+                    floatLiteral,
+                    resource_name="Immunization",
+                    field_name="BASE_COST",
+                    row_index=index,
+                    normalizer=normalize_float,
+                )
 
                 # Object Properties
-                graph.add((immunization, SYN.isPrescribedFor, patient))
-                graph.add((patient, SYN.hasHistoryOf, immunization))
-                graph.add((immunization, SYN.isPrescribedDuring, encounter))
-                graph.add((encounter, SYN.hasPrescribed, immunization))
+                if patient_id is not None:
+                    patient = patientUri(patient_id)
+                    graph.add((immunization, SYN.isPrescribedFor, patient))
+                    graph.add((patient, SYN.hasHistoryOf, immunization))
+                if encounter_id is not None:
+                    encounter = encounterUri(encounter_id)
+                    graph.add((immunization, SYN.isPrescribedDuring, encounter))
+                    graph.add((encounter, SYN.hasPrescribed, immunization))
 
                 bar()
 
@@ -795,40 +1213,125 @@ class Medication(Resource):
         rows = self.__resource_df.shape[0]
         with alive_bar(rows, force_tty=True, title="Medication Conversion") as bar:
             for index, row in self.__resource_df.iterrows():
-                # Create name of the medication class individual
                 medication = medicationUri(index)
-                patient = patientUri(row["PATIENT"])
-                encounter = encounterUri(row["ENCOUNTER"])
-                payer = payerUri(row["PAYER"])
+                patient_id = get_required_id(
+                    row["PATIENT"],
+                    resource_name="Medication",
+                    field_name="PATIENT",
+                    row_index=index,
+                )
+                encounter_id = get_required_id(
+                    row["ENCOUNTER"],
+                    resource_name="Medication",
+                    field_name="ENCOUNTER",
+                    row_index=index,
+                )
+                payer_id = get_required_id(
+                    row["PAYER"],
+                    resource_name="Medication",
+                    field_name="PAYER",
+                    row_index=index,
+                )
 
                 # Data Properties
                 graph.add((medication, RDF.type, SYN.Medication))
-                graph.add(
-                    (medication, SYN.startDateTime, dateTimeLiteral(row["START"]))
+                add_required_literal(
+                    graph,
+                    medication,
+                    SYN.startDateTime,
+                    row["START"],
+                    dateTimeLiteral,
+                    resource_name="Medication",
+                    field_name="START",
+                    row_index=index,
                 )
-                graph.add((medication, SYN.patientId, urnUuidLiteral(row["PATIENT"])))
-                graph.add((medication, SYN.payerId, urnUuidLiteral(row["PAYER"])))
-                graph.add(
-                    (medication, SYN.encounterId, urnUuidLiteral(row["ENCOUNTER"]))
+                if patient_id is not None:
+                    graph.add((medication, SYN.patientId, urnUuidLiteral(patient_id)))
+                if payer_id is not None:
+                    graph.add((medication, SYN.payerId, urnUuidLiteral(payer_id)))
+                if encounter_id is not None:
+                    graph.add(
+                        (medication, SYN.encounterId, urnUuidLiteral(encounter_id))
+                    )
+                add_required_literal(
+                    graph,
+                    medication,
+                    SYN.code,
+                    row["CODE"],
+                    umlsRxnormLiteral,
+                    resource_name="Medication",
+                    field_name="CODE",
+                    row_index=index,
+                    normalizer=normalize_code,
                 )
-                graph.add((medication, SYN.code, umlsRxnormLiteral(row["CODE"])))
-                graph.add(
-                    (medication, SYN.description, plainLiteral(row["DESCRIPTION"]))
+                add_required_literal(
+                    graph,
+                    medication,
+                    SYN.description,
+                    row["DESCRIPTION"],
+                    plainLiteral,
+                    resource_name="Medication",
+                    field_name="DESCRIPTION",
+                    row_index=index,
                 )
-                graph.add((medication, SYN.baseCost, floatLiteral(row["BASE_COST"])))
-                graph.add(
-                    (medication, SYN.payerCoverage, floatLiteral(row["PAYER_COVERAGE"]))
+                add_required_literal(
+                    graph,
+                    medication,
+                    SYN.baseCost,
+                    row["BASE_COST"],
+                    floatLiteral,
+                    resource_name="Medication",
+                    field_name="BASE_COST",
+                    row_index=index,
+                    normalizer=normalize_float,
                 )
-                graph.add((medication, SYN.dispense, floatLiteral(row["DISPENSES"])))
-                graph.add((medication, SYN.totalCost, floatLiteral(row["TOTALCOST"])))
+                add_required_literal(
+                    graph,
+                    medication,
+                    SYN.payerCoverage,
+                    row["PAYER_COVERAGE"],
+                    floatLiteral,
+                    resource_name="Medication",
+                    field_name="PAYER_COVERAGE",
+                    row_index=index,
+                    normalizer=normalize_float,
+                )
+                add_required_literal(
+                    graph,
+                    medication,
+                    SYN.dispense,
+                    row["DISPENSES"],
+                    floatLiteral,
+                    resource_name="Medication",
+                    field_name="DISPENSES",
+                    row_index=index,
+                    normalizer=normalize_float,
+                )
+                add_required_literal(
+                    graph,
+                    medication,
+                    SYN.totalCost,
+                    row["TOTALCOST"],
+                    floatLiteral,
+                    resource_name="Medication",
+                    field_name="TOTALCOST",
+                    row_index=index,
+                    normalizer=normalize_float,
+                )
 
                 # Object Properties
-                graph.add((medication, SYN.isPrescribedFor, patient))
-                graph.add((patient, SYN.hasHistoryOf, medication))
-                graph.add((medication, SYN.isPrescribedDuring, encounter))
-                graph.add((encounter, SYN.hasPrescribed, medication))
-                graph.add((payer, SYN.hasCovered, medication))
-                graph.add((medication, SYN.isCoveredBy, payer))
+                if patient_id is not None:
+                    patient = patientUri(patient_id)
+                    graph.add((medication, SYN.isPrescribedFor, patient))
+                    graph.add((patient, SYN.hasHistoryOf, medication))
+                if encounter_id is not None:
+                    encounter = encounterUri(encounter_id)
+                    graph.add((medication, SYN.isPrescribedDuring, encounter))
+                    graph.add((encounter, SYN.hasPrescribed, medication))
+                if payer_id is not None:
+                    payer = payerUri(payer_id)
+                    graph.add((payer, SYN.hasCovered, medication))
+                    graph.add((medication, SYN.isCoveredBy, payer))
 
                 bar()
 
@@ -847,37 +1350,94 @@ class Observation(Resource):
 
     def convert(self, graph):
         rows = self.__resource_df.shape[0]
+        columns = set(self.__resource_df.columns)
         # veracity = generate_veracity(rows)
         with alive_bar(rows, force_tty=True, title="Obvervation Conversion") as bar:
             for index, row in self.__resource_df.iterrows():
-                # Create name of the observation class individual
                 observation = observationUri(index)
+                patient_id = get_required_id(
+                    row["PATIENT"],
+                    resource_name="Observation",
+                    field_name="PATIENT",
+                    row_index=index,
+                )
+                encounter_id = (
+                    normalize_string(row["ENCOUNTER"])
+                    if "ENCOUNTER" in columns
+                    else None
+                )
 
                 # Data Properties
                 graph.add((observation, RDF.type, SYN.Observation))
-                graph.add((observation, SYN.dateTime, dateTimeLiteral(row["DATE"])))
-                graph.add((observation, SYN.patientId, urnUuidLiteral(row["PATIENT"])))
-                if pd.notnull(row["ENCOUNTER"]):
-                    graph.add(
-                        (observation, SYN.encounterId, urnUuidLiteral(row["ENCOUNTER"]))
-                    )
-                graph.add((observation, SYN.code, loincLiteral(row["CODE"])))
-                graph.add(
-                    (observation, SYN.description, plainLiteral(row["DESCRIPTION"]))
+                add_required_literal(
+                    graph,
+                    observation,
+                    SYN.dateTime,
+                    row["DATE"],
+                    dateTimeLiteral,
+                    resource_name="Observation",
+                    field_name="DATE",
+                    row_index=index,
                 )
-                graph.add((observation, SYN.value, plainLiteral(row["VALUE"])))
-                graph.add((observation, SYN.type, plainLiteral(row["TYPE"])))
+                if patient_id is not None:
+                    graph.add((observation, SYN.patientId, urnUuidLiteral(patient_id)))
+                if encounter_id is not None:
+                    graph.add(
+                        (observation, SYN.encounterId, urnUuidLiteral(encounter_id))
+                    )
+                add_required_literal(
+                    graph,
+                    observation,
+                    SYN.code,
+                    row["CODE"],
+                    loincLiteral,
+                    resource_name="Observation",
+                    field_name="CODE",
+                    row_index=index,
+                    normalizer=normalize_code,
+                )
+                add_required_literal(
+                    graph,
+                    observation,
+                    SYN.description,
+                    row["DESCRIPTION"],
+                    plainLiteral,
+                    resource_name="Observation",
+                    field_name="DESCRIPTION",
+                    row_index=index,
+                )
+                add_required_literal(
+                    graph,
+                    observation,
+                    SYN.value,
+                    row["VALUE"],
+                    plainLiteral,
+                    resource_name="Observation",
+                    field_name="VALUE",
+                    row_index=index,
+                )
+                add_required_literal(
+                    graph,
+                    observation,
+                    SYN.type,
+                    row["TYPE"],
+                    plainLiteral,
+                    resource_name="Observation",
+                    field_name="TYPE",
+                    row_index=index,
+                )
 
                 # Object Properties
-                if pd.notnull(row["ENCOUNTER"]):
+                if encounter_id is not None:
                     graph.add(
                         (
                             observation,
                             SYN.isOrderedDuring,
-                            encounterUri(row["ENCOUNTER"]),
+                            encounterUri(encounter_id),
                         )
                     )
-                graph.add((observation, SYN.isAbout, patientUri(row["PATIENT"])))
+                if patient_id is not None:
+                    graph.add((observation, SYN.isAbout, patientUri(patient_id)))
 
                 bar()
 
@@ -906,18 +1466,69 @@ class Organization(Resource):
         # reputation = generate_org_trust(rows)
         with alive_bar(rows, force_tty=True, title="Organization Conversion") as bar:
             for index, row in self.__resource_df.iterrows():
-                # Create name of the organization class individual
-                organization = organizationUri(row["Id"])
+                org_id = get_required_id(
+                    row["Id"],
+                    resource_name="Organization",
+                    field_name="Id",
+                    row_index=index,
+                    raise_on_missing=True,
+                )
+                organization = organizationUri(org_id)
 
                 # Data Properties
                 graph.add((organization, RDF.type, SYN.Organization))
-                graph.add((organization, SYN.id, urnUuidLiteral(row["Id"])))
-                graph.add((organization, SYN.name, plainLiteral(row["NAME"])))
-                graph.add((organization, SYN.address, plainLiteral(row["ADDRESS"])))
-                graph.add((organization, SYN.city, plainLiteral(row["CITY"])))
-                graph.add((organization, SYN.revenue, floatLiteral(row["REVENUE"])))
-                graph.add(
-                    (organization, SYN.utilization, integerLiteral(row["UTILIZATION"]))
+                graph.add((organization, SYN.id, urnUuidLiteral(org_id)))
+                add_required_literal(
+                    graph,
+                    organization,
+                    SYN.name,
+                    row["NAME"],
+                    plainLiteral,
+                    resource_name="Organization",
+                    field_name="NAME",
+                    row_index=index,
+                )
+                add_required_literal(
+                    graph,
+                    organization,
+                    SYN.address,
+                    row["ADDRESS"],
+                    plainLiteral,
+                    resource_name="Organization",
+                    field_name="ADDRESS",
+                    row_index=index,
+                )
+                add_required_literal(
+                    graph,
+                    organization,
+                    SYN.city,
+                    row["CITY"],
+                    plainLiteral,
+                    resource_name="Organization",
+                    field_name="CITY",
+                    row_index=index,
+                )
+                add_required_literal(
+                    graph,
+                    organization,
+                    SYN.revenue,
+                    row["REVENUE"],
+                    floatLiteral,
+                    resource_name="Organization",
+                    field_name="REVENUE",
+                    row_index=index,
+                    normalizer=normalize_float,
+                )
+                add_required_literal(
+                    graph,
+                    organization,
+                    SYN.utilization,
+                    row["UTILIZATION"],
+                    integerLiteral,
+                    resource_name="Organization",
+                    field_name="UTILIZATION",
+                    row_index=index,
+                    normalizer=normalize_integer,
                 )
 
                 bar()
@@ -940,40 +1551,161 @@ class Patient(Resource):
         # user_trust = generate_user_trust(rows)
         with alive_bar(rows, force_tty=True, title="Patient Conversion") as bar:
             for index, row in self.__resource_df.iterrows():
-                # Create name of the patient class individual
-                patient = patientUri(row["Id"])
+                patient_id = get_required_id(
+                    row["Id"],
+                    resource_name="Patient",
+                    field_name="Id",
+                    row_index=index,
+                    raise_on_missing=True,
+                )
+                patient = patientUri(patient_id)
 
                 # Data Properties
                 graph.add((patient, RDF.type, SYN.Patient))  # type
-                graph.add((patient, SYN.id, urnUuidLiteral(row["Id"])))  # id
-                graph.add(
-                    (patient, SYN.birthdate, dateLiteral(row["BIRTHDATE"]))
-                )  # birthdate
-                graph.add((patient, SYN.ssn, plainLiteral(row["SSN"])))  # ssn
-                graph.add((patient, SYN.first, plainLiteral(row["FIRST"])))
-                graph.add((patient, SYN.last, plainLiteral(row["LAST"])))
-                graph.add((patient, SYN.race, plainLiteral(row["RACE"])))
-                graph.add((patient, SYN.ethnicity, plainLiteral(row["ETHNICITY"])))
-                graph.add((patient, SYN.gender, plainLiteral(row["GENDER"])))
-                graph.add((patient, SYN.birthplace, plainLiteral(row["BIRTHPLACE"])))
-                graph.add((patient, SYN.address, plainLiteral(row["ADDRESS"])))
-                graph.add((patient, SYN.city, plainLiteral(row["CITY"])))
-                graph.add((patient, SYN.state, plainLiteral(row["STATE"])))
-                graph.add(
-                    (
-                        patient,
-                        SYN.healthcareExpense,
-                        plainLiteral(row["HEALTHCARE_EXPENSES"]),
-                    )
+                graph.add((patient, SYN.id, urnUuidLiteral(patient_id)))  # id
+                add_required_literal(
+                    graph,
+                    patient,
+                    SYN.birthdate,
+                    row["BIRTHDATE"],
+                    dateLiteral,
+                    resource_name="Patient",
+                    field_name="BIRTHDATE",
+                    row_index=index,
                 )
-                graph.add(
-                    (
-                        patient,
-                        SYN.healthcareCoverage,
-                        plainLiteral(row["HEALTHCARE_COVERAGE"]),
-                    )
+                add_required_literal(
+                    graph,
+                    patient,
+                    SYN.ssn,
+                    row["SSN"],
+                    plainLiteral,
+                    resource_name="Patient",
+                    field_name="SSN",
+                    row_index=index,
                 )
-                graph.add((patient, SYN.income, integerLiteral(row["INCOME"])))
+                add_required_literal(
+                    graph,
+                    patient,
+                    SYN.first,
+                    row["FIRST"],
+                    plainLiteral,
+                    resource_name="Patient",
+                    field_name="FIRST",
+                    row_index=index,
+                )
+                add_required_literal(
+                    graph,
+                    patient,
+                    SYN.last,
+                    row["LAST"],
+                    plainLiteral,
+                    resource_name="Patient",
+                    field_name="LAST",
+                    row_index=index,
+                )
+                add_required_literal(
+                    graph,
+                    patient,
+                    SYN.race,
+                    row["RACE"],
+                    plainLiteral,
+                    resource_name="Patient",
+                    field_name="RACE",
+                    row_index=index,
+                )
+                add_required_literal(
+                    graph,
+                    patient,
+                    SYN.ethnicity,
+                    row["ETHNICITY"],
+                    plainLiteral,
+                    resource_name="Patient",
+                    field_name="ETHNICITY",
+                    row_index=index,
+                )
+                add_required_literal(
+                    graph,
+                    patient,
+                    SYN.gender,
+                    row["GENDER"],
+                    plainLiteral,
+                    resource_name="Patient",
+                    field_name="GENDER",
+                    row_index=index,
+                )
+                add_required_literal(
+                    graph,
+                    patient,
+                    SYN.birthplace,
+                    row["BIRTHPLACE"],
+                    plainLiteral,
+                    resource_name="Patient",
+                    field_name="BIRTHPLACE",
+                    row_index=index,
+                )
+                add_required_literal(
+                    graph,
+                    patient,
+                    SYN.address,
+                    row["ADDRESS"],
+                    plainLiteral,
+                    resource_name="Patient",
+                    field_name="ADDRESS",
+                    row_index=index,
+                )
+                add_required_literal(
+                    graph,
+                    patient,
+                    SYN.city,
+                    row["CITY"],
+                    plainLiteral,
+                    resource_name="Patient",
+                    field_name="CITY",
+                    row_index=index,
+                )
+                add_required_literal(
+                    graph,
+                    patient,
+                    SYN.state,
+                    row["STATE"],
+                    plainLiteral,
+                    resource_name="Patient",
+                    field_name="STATE",
+                    row_index=index,
+                )
+                add_required_literal(
+                    graph,
+                    patient,
+                    SYN.healthcareExpense,
+                    row["HEALTHCARE_EXPENSES"],
+                    plainLiteral,
+                    resource_name="Patient",
+                    field_name="HEALTHCARE_EXPENSES",
+                    row_index=index,
+                    normalizer=normalize_float,
+                )
+                add_required_literal(
+                    graph,
+                    patient,
+                    SYN.healthcareCoverage,
+                    row["HEALTHCARE_COVERAGE"],
+                    plainLiteral,
+                    resource_name="Patient",
+                    field_name="HEALTHCARE_COVERAGE",
+                    row_index=index,
+                    normalizer=normalize_float,
+                )
+                add_required_literal(
+                    graph,
+                    patient,
+                    SYN.income,
+                    row["INCOME"],
+                    integerLiteral,
+                    resource_name="Patient",
+                    field_name="INCOME",
+                    row_index=index,
+                    normalizer=normalize_integer,
+                )
 
                 bar()
 
@@ -1001,86 +1733,181 @@ class Payer(Resource):
         # user_trust = generate_user_trust(rows)
         with alive_bar(rows, force_tty=True, title="Payer Conversion") as bar:
             for index, row in self.__resource_df.iterrows():
-                # Create name of the payer class individual
-                payer = payerUri(row["Id"])
+                payer_id = get_required_id(
+                    row["Id"],
+                    resource_name="Payer",
+                    field_name="Id",
+                    row_index=index,
+                    raise_on_missing=True,
+                )
+                payer = payerUri(payer_id)
 
                 # Data Properties
                 graph.add((payer, RDF.type, SYN.Payer))  # type
-                graph.add((payer, SYN.id, urnUuidLiteral(row["Id"])))  # id
-                graph.add((payer, SYN.name, plainLiteral(row["NAME"])))
-                graph.add(
-                    (payer, SYN.amountCovered, floatLiteral(row["AMOUNT_COVERED"]))
+                graph.add((payer, SYN.id, urnUuidLiteral(payer_id)))  # id
+                add_required_literal(
+                    graph,
+                    payer,
+                    SYN.name,
+                    row["NAME"],
+                    plainLiteral,
+                    resource_name="Payer",
+                    field_name="NAME",
+                    row_index=index,
                 )
-                graph.add(
-                    (payer, SYN.amountUncovered, floatLiteral(row["AMOUNT_UNCOVERED"]))
+                add_required_literal(
+                    graph,
+                    payer,
+                    SYN.amountCovered,
+                    row["AMOUNT_COVERED"],
+                    floatLiteral,
+                    resource_name="Payer",
+                    field_name="AMOUNT_COVERED",
+                    row_index=index,
+                    normalizer=normalize_float,
                 )
-                graph.add((payer, SYN.revenue, floatLiteral(row["REVENUE"])))
-                graph.add(
-                    (
-                        payer,
-                        SYN.coveredEncounters,
-                        integerLiteral(row["COVERED_ENCOUNTERS"]),
-                    )
+                add_required_literal(
+                    graph,
+                    payer,
+                    SYN.amountUncovered,
+                    row["AMOUNT_UNCOVERED"],
+                    floatLiteral,
+                    resource_name="Payer",
+                    field_name="AMOUNT_UNCOVERED",
+                    row_index=index,
+                    normalizer=normalize_float,
                 )
-                graph.add(
-                    (
-                        payer,
-                        SYN.uncoveredEncounters,
-                        integerLiteral(row["UNCOVERED_ENCOUNTERS"]),
-                    )
+                add_required_literal(
+                    graph,
+                    payer,
+                    SYN.revenue,
+                    row["REVENUE"],
+                    floatLiteral,
+                    resource_name="Payer",
+                    field_name="REVENUE",
+                    row_index=index,
+                    normalizer=normalize_float,
                 )
-                graph.add(
-                    (
-                        payer,
-                        SYN.coveredMedications,
-                        integerLiteral(row["COVERED_MEDICATIONS"]),
-                    )
+                add_required_literal(
+                    graph,
+                    payer,
+                    SYN.coveredEncounters,
+                    row["COVERED_ENCOUNTERS"],
+                    integerLiteral,
+                    resource_name="Payer",
+                    field_name="COVERED_ENCOUNTERS",
+                    row_index=index,
+                    normalizer=normalize_integer,
                 )
-                graph.add(
-                    (
-                        payer,
-                        SYN.uncoveredMedications,
-                        integerLiteral(row["UNCOVERED_MEDICATIONS"]),
-                    )
+                add_required_literal(
+                    graph,
+                    payer,
+                    SYN.uncoveredEncounters,
+                    row["UNCOVERED_ENCOUNTERS"],
+                    integerLiteral,
+                    resource_name="Payer",
+                    field_name="UNCOVERED_ENCOUNTERS",
+                    row_index=index,
+                    normalizer=normalize_integer,
                 )
-                graph.add(
-                    (
-                        payer,
-                        SYN.coveredProcedures,
-                        integerLiteral(row["COVERED_PROCEDURES"]),
-                    )
+                add_required_literal(
+                    graph,
+                    payer,
+                    SYN.coveredMedications,
+                    row["COVERED_MEDICATIONS"],
+                    integerLiteral,
+                    resource_name="Payer",
+                    field_name="COVERED_MEDICATIONS",
+                    row_index=index,
+                    normalizer=normalize_integer,
                 )
-                graph.add(
-                    (
-                        payer,
-                        SYN.uncoveredProcedures,
-                        integerLiteral(row["UNCOVERED_PROCEDURES"]),
-                    )
+                add_required_literal(
+                    graph,
+                    payer,
+                    SYN.uncoveredMedications,
+                    row["UNCOVERED_MEDICATIONS"],
+                    integerLiteral,
+                    resource_name="Payer",
+                    field_name="UNCOVERED_MEDICATIONS",
+                    row_index=index,
+                    normalizer=normalize_integer,
                 )
-                graph.add(
-                    (
-                        payer,
-                        SYN.coveredImmunizations,
-                        integerLiteral(row["COVERED_IMMUNIZATIONS"]),
-                    )
+                add_required_literal(
+                    graph,
+                    payer,
+                    SYN.coveredProcedures,
+                    row["COVERED_PROCEDURES"],
+                    integerLiteral,
+                    resource_name="Payer",
+                    field_name="COVERED_PROCEDURES",
+                    row_index=index,
+                    normalizer=normalize_integer,
                 )
-                graph.add(
-                    (
-                        payer,
-                        SYN.uncoveredImmunizations,
-                        integerLiteral(row["UNCOVERED_IMMUNIZATIONS"]),
-                    )
+                add_required_literal(
+                    graph,
+                    payer,
+                    SYN.uncoveredProcedures,
+                    row["UNCOVERED_PROCEDURES"],
+                    integerLiteral,
+                    resource_name="Payer",
+                    field_name="UNCOVERED_PROCEDURES",
+                    row_index=index,
+                    normalizer=normalize_integer,
                 )
-                graph.add(
-                    (
-                        payer,
-                        SYN.uniqueCustomers,
-                        integerLiteral(row["UNIQUE_CUSTOMERS"]),
-                    )
+                add_required_literal(
+                    graph,
+                    payer,
+                    SYN.coveredImmunizations,
+                    row["COVERED_IMMUNIZATIONS"],
+                    integerLiteral,
+                    resource_name="Payer",
+                    field_name="COVERED_IMMUNIZATIONS",
+                    row_index=index,
+                    normalizer=normalize_integer,
                 )
-                graph.add((payer, SYN.qolsAvg, floatLiteral(row["QOLS_AVG"])))
-                graph.add(
-                    (payer, SYN.memberMonths, integerLiteral(row["MEMBER_MONTHS"]))
+                add_required_literal(
+                    graph,
+                    payer,
+                    SYN.uncoveredImmunizations,
+                    row["UNCOVERED_IMMUNIZATIONS"],
+                    integerLiteral,
+                    resource_name="Payer",
+                    field_name="UNCOVERED_IMMUNIZATIONS",
+                    row_index=index,
+                    normalizer=normalize_integer,
+                )
+                add_required_literal(
+                    graph,
+                    payer,
+                    SYN.uniqueCustomers,
+                    row["UNIQUE_CUSTOMERS"],
+                    integerLiteral,
+                    resource_name="Payer",
+                    field_name="UNIQUE_CUSTOMERS",
+                    row_index=index,
+                    normalizer=normalize_integer,
+                )
+                add_required_literal(
+                    graph,
+                    payer,
+                    SYN.qolsAvg,
+                    row["QOLS_AVG"],
+                    floatLiteral,
+                    resource_name="Payer",
+                    field_name="QOLS_AVG",
+                    row_index=index,
+                    normalizer=normalize_float,
+                )
+                add_required_literal(
+                    graph,
+                    payer,
+                    SYN.memberMonths,
+                    row["MEMBER_MONTHS"],
+                    integerLiteral,
+                    resource_name="Payer",
+                    field_name="MEMBER_MONTHS",
+                    row_index=index,
+                    normalizer=normalize_integer,
                 )
 
                 bar()
@@ -1104,33 +1931,64 @@ class PayerTransition(Resource):
             rows, force_tty=True, title="Payer Transition Conversion"
         ) as bar:
             for index, row in self.__resource_df.iterrows():
-                # Create name of the payertransition class individual
                 payertransition = payertransitionUri(index)
-                patient = patientUri(row["PATIENT"])
-                payer = payerUri(row["PAYER"])
+                patient_id = get_required_id(
+                    row["PATIENT"],
+                    resource_name="PayerTransition",
+                    field_name="PATIENT",
+                    row_index=index,
+                )
+                payer_id = get_required_id(
+                    row["PAYER"],
+                    resource_name="PayerTransition",
+                    field_name="PAYER",
+                    row_index=index,
+                )
 
                 # Data Properties
                 graph.add((payertransition, RDF.type, SYN.PayerTransition))  # type
-                graph.add(
-                    (payertransition, SYN.patientId, urnUuidLiteral(row["PATIENT"]))
-                )
-                graph.add(
-                    (
-                        payertransition,
-                        SYN.startYear,
-                        dateLiteral(row["START_DATE"][:10]),
+                if patient_id is not None:
+                    graph.add(
+                        (payertransition, SYN.patientId, urnUuidLiteral(patient_id))
                     )
+                add_required_literal(
+                    graph,
+                    payertransition,
+                    SYN.startYear,
+                    row["START_DATE"],
+                    dateLiteral,
+                    resource_name="PayerTransition",
+                    field_name="START_DATE",
+                    row_index=index,
+                    normalizer=_normalize_date_prefix,
                 )
-                graph.add(
-                    (payertransition, SYN.endYear, dateLiteral(row["END_DATE"][:10]))
+                add_required_literal(
+                    graph,
+                    payertransition,
+                    SYN.endYear,
+                    row["END_DATE"],
+                    dateLiteral,
+                    resource_name="PayerTransition",
+                    field_name="END_DATE",
+                    row_index=index,
+                    normalizer=_normalize_date_prefix,
                 )
-                graph.add((payertransition, SYN.payerId, urnUuidLiteral(row["PAYER"])))
+                if payer_id is not None:
+                    graph.add(
+                        (payertransition, SYN.payerId, urnUuidLiteral(payer_id))
+                    )
 
                 # Object Properties
-                graph.add((payertransition, SYN.hasPatientRecord, patient))
-                graph.add((patient, SYN.hasPayerTransitionHistory, payertransition))
-                graph.add((payertransition, SYN.hasPayerRecord, payer))
-                graph.add((payer, SYN.hasPayerTransitionHistory, payertransition))
+                if patient_id is not None:
+                    patient = patientUri(patient_id)
+                    graph.add((payertransition, SYN.hasPatientRecord, patient))
+                    graph.add(
+                        (patient, SYN.hasPayerTransitionHistory, payertransition)
+                    )
+                if payer_id is not None:
+                    payer = payerUri(payer_id)
+                    graph.add((payertransition, SYN.hasPayerRecord, payer))
+                    graph.add((payer, SYN.hasPayerTransitionHistory, payertransition))
 
                 bar()
 
@@ -1159,23 +2017,41 @@ class Procedure(Resource):
 
         with alive_bar(rows, force_tty=True, title="Procedure Conversion") as bar:
             for index, row in self.__resource_df.iterrows():
-                # Create name of the procedure class individual
                 procedure = procedureUri(index)
-                patient = patientUri(row["PATIENT"])
-                encounter = encounterUri(row["ENCOUNTER"])
+                patient_id = get_required_id(
+                    row["PATIENT"],
+                    resource_name="Procedure",
+                    field_name="PATIENT",
+                    row_index=index,
+                )
+                encounter_id = get_required_id(
+                    row["ENCOUNTER"],
+                    resource_name="Procedure",
+                    field_name="ENCOUNTER",
+                    row_index=index,
+                )
 
                 # Data Properties
                 graph.add((procedure, RDF.type, SYN.Procedure))  # type
-                graph.add((procedure, SYN.startDateTime, dateTimeLiteral(row["START"])))
-                graph.add((procedure, SYN.patientId, urnUuidLiteral(row["PATIENT"])))
-                graph.add(
-                    (procedure, SYN.encounterId, urnUuidLiteral(row["ENCOUNTER"]))
+                add_required_literal(
+                    graph,
+                    procedure,
+                    SYN.startDateTime,
+                    row["START"],
+                    dateTimeLiteral,
+                    resource_name="Procedure",
+                    field_name="START",
+                    row_index=index,
                 )
+                if patient_id is not None:
+                    graph.add((procedure, SYN.patientId, urnUuidLiteral(patient_id)))
+                if encounter_id is not None:
+                    graph.add(
+                        (procedure, SYN.encounterId, urnUuidLiteral(encounter_id))
+                    )
 
                 system_val = (
-                    _normalize_required_string(row["SYSTEM"])
-                    if "SYSTEM" in columns
-                    else None
+                    normalize_string(row["SYSTEM"]) if "SYSTEM" in columns else None
                 )
                 if system_val is not None:
                     graph.add((procedure, SYN.system, plainLiteral(system_val)))
@@ -1186,7 +2062,7 @@ class Procedure(Resource):
                         stacklevel=2,
                     )
 
-                code_val = _normalize_required_string(row["CODE"])
+                code_val = normalize_code(row["CODE"])
                 if code_val is not None:
                     graph.add(
                         (
@@ -1202,16 +2078,37 @@ class Procedure(Resource):
                         stacklevel=2,
                     )
 
-                graph.add(
-                    (procedure, SYN.description, plainLiteral(row["DESCRIPTION"]))
+                add_required_literal(
+                    graph,
+                    procedure,
+                    SYN.description,
+                    row["DESCRIPTION"],
+                    plainLiteral,
+                    resource_name="Procedure",
+                    field_name="DESCRIPTION",
+                    row_index=index,
                 )
-                graph.add((procedure, SYN.baseCost, floatLiteral(row["BASE_COST"])))
+                add_required_literal(
+                    graph,
+                    procedure,
+                    SYN.baseCost,
+                    row["BASE_COST"],
+                    floatLiteral,
+                    resource_name="Procedure",
+                    field_name="BASE_COST",
+                    row_index=index,
+                    normalizer=normalize_float,
+                )
 
                 # Object Properties
-                graph.add((procedure, SYN.isOrderedFor, patient))
-                graph.add((patient, SYN.hasHistoryOf, procedure))
-                graph.add((procedure, SYN.isOrderedDuring, encounter))
-                graph.add((encounter, SYN.hasOrdered, procedure))
+                if patient_id is not None:
+                    patient = patientUri(patient_id)
+                    graph.add((procedure, SYN.isOrderedFor, patient))
+                    graph.add((patient, SYN.hasHistoryOf, procedure))
+                if encounter_id is not None:
+                    encounter = encounterUri(encounter_id)
+                    graph.add((procedure, SYN.isOrderedDuring, encounter))
+                    graph.add((encounter, SYN.hasOrdered, procedure))
 
                 bar()
 
@@ -1245,69 +2142,118 @@ class Provider(Resource):
         # user_trust = generate_user_trust(rows)
         with alive_bar(rows, force_tty=True, title="Provider Conversion") as bar:
             for index, row in self.__resource_df.iterrows():
-                # Create name of the provider class individual
-                provider = providerUri(row["Id"])
-                organization = organizationUri(
-                    row["ORGANIZATION"]
-                )  # for object property
+                provider_id = get_required_id(
+                    row["Id"],
+                    resource_name="Provider",
+                    field_name="Id",
+                    row_index=index,
+                    raise_on_missing=True,
+                )
+                provider = providerUri(provider_id)
+                org_id = get_required_id(
+                    row["ORGANIZATION"],
+                    resource_name="Provider",
+                    field_name="ORGANIZATION",
+                    row_index=index,
+                )
 
                 # Data Properties
                 graph.add((provider, RDF.type, SYN.Provider))
-                graph.add((provider, SYN.id, urnUuidLiteral(row["Id"])))
-                graph.add(
-                    (provider, SYN.organizationId, urnUuidLiteral(row["ORGANIZATION"]))
+                graph.add((provider, SYN.id, urnUuidLiteral(provider_id)))
+                if org_id is not None:
+                    graph.add((provider, SYN.organizationId, urnUuidLiteral(org_id)))
+                add_required_literal(
+                    graph,
+                    provider,
+                    SYN.name,
+                    row["NAME"],
+                    plainLiteral,
+                    resource_name="Provider",
+                    field_name="NAME",
+                    row_index=index,
                 )
-                graph.add((provider, SYN.name, plainLiteral(row["NAME"])))
-                graph.add((provider, SYN.gender, plainLiteral(row["GENDER"])))
-                graph.add((provider, SYN.speciality, plainLiteral(row["SPECIALITY"])))
-                graph.add((provider, SYN.address, plainLiteral(row["ADDRESS"])))
-                graph.add((provider, SYN.city, plainLiteral(row["CITY"])))
+                add_required_literal(
+                    graph,
+                    provider,
+                    SYN.gender,
+                    row["GENDER"],
+                    plainLiteral,
+                    resource_name="Provider",
+                    field_name="GENDER",
+                    row_index=index,
+                )
+                add_required_literal(
+                    graph,
+                    provider,
+                    SYN.speciality,
+                    row["SPECIALITY"],
+                    plainLiteral,
+                    resource_name="Provider",
+                    field_name="SPECIALITY",
+                    row_index=index,
+                )
+                add_required_literal(
+                    graph,
+                    provider,
+                    SYN.address,
+                    row["ADDRESS"],
+                    plainLiteral,
+                    resource_name="Provider",
+                    field_name="ADDRESS",
+                    row_index=index,
+                )
+                add_required_literal(
+                    graph,
+                    provider,
+                    SYN.city,
+                    row["CITY"],
+                    plainLiteral,
+                    resource_name="Provider",
+                    field_name="CITY",
+                    row_index=index,
+                )
                 if has_utilization:
-                    utilization_val = _format_integer_value(row["UTILIZATION"])
-                    if utilization_val is not None:
-                        graph.add(
-                            (provider, SYN.utilization, integerLiteral(utilization_val))
-                        )
-                    else:
-                        warnings.warn(
-                            f"Missing required UTILIZATION value for Provider row {index}.",
-                            UserWarning,
-                            stacklevel=2,
-                        )
+                    add_required_literal(
+                        graph,
+                        provider,
+                        SYN.utilization,
+                        row["UTILIZATION"],
+                        integerLiteral,
+                        resource_name="Provider",
+                        field_name="UTILIZATION",
+                        row_index=index,
+                        normalizer=normalize_integer,
+                    )
                 if has_encounters:
-                    encounters_val = _format_integer_value(row["ENCOUNTERS"])
-                    if encounters_val is not None:
-                        graph.add(
-                            (provider, SYN.encounters, integerLiteral(encounters_val))
-                        )
-                    else:
-                        warnings.warn(
-                            f"Missing required ENCOUNTERS value for Provider row {index}.",
-                            UserWarning,
-                            stacklevel=2,
-                        )
+                    add_required_literal(
+                        graph,
+                        provider,
+                        SYN.encounters,
+                        row["ENCOUNTERS"],
+                        integerLiteral,
+                        resource_name="Provider",
+                        field_name="ENCOUNTERS",
+                        row_index=index,
+                        normalizer=normalize_integer,
+                    )
                 if has_procedures:
-                    procedures_val = _format_integer_value(row["PROCEDURES"])
-                    if procedures_val is not None:
-                        graph.add(
-                            (provider, SYN.procedures, integerLiteral(procedures_val))
-                        )
-                    else:
-                        warnings.warn(
-                            f"Missing required PROCEDURES value for Provider row {index}.",
-                            UserWarning,
-                            stacklevel=2,
-                        )
+                    add_required_literal(
+                        graph,
+                        provider,
+                        SYN.procedures,
+                        row["PROCEDURES"],
+                        integerLiteral,
+                        resource_name="Provider",
+                        field_name="PROCEDURES",
+                        row_index=index,
+                        normalizer=normalize_integer,
+                    )
 
                 # Object Properties
-                graph.add(
-                    (
-                        provider,
-                        SYN.isAffiliatedWith,
-                        organizationUri(row["ORGANIZATION"]),
-                    )
-                )
-                graph.add((organization, SYN.hasEmployed, provider))
+                if org_id is not None:
+                    organization = organizationUri(org_id)
+                    graph.add((provider, SYN.isAffiliatedWith, organization))
+                    graph.add((organization, SYN.hasEmployed, provider))
 
                 bar()
 
@@ -1328,24 +2274,78 @@ class Supply(Resource):
         rows = self.__resource_df.shape[0]
         with alive_bar(rows, force_tty=True, title="Supply Conversion") as bar:
             for index, row in self.__resource_df.iterrows():
-                # Create name of the supply class individual
                 supply = supplyUri(index)
-                patient = patientUri(row["PATIENT"])
-                encounter = encounterUri(row["ENCOUNTER"])
+                patient_id = get_required_id(
+                    row["PATIENT"],
+                    resource_name="Supply",
+                    field_name="PATIENT",
+                    row_index=index,
+                )
+                encounter_id = get_required_id(
+                    row["ENCOUNTER"],
+                    resource_name="Supply",
+                    field_name="ENCOUNTER",
+                    row_index=index,
+                )
 
                 # Data Properties
                 graph.add((supply, RDF.type, SYN.Supply))  # type
-                graph.add((supply, SYN.date, dateLiteral(row["DATE"][:10])))
-                graph.add((supply, SYN.patientId, urnUuidLiteral(row["PATIENT"])))
-                graph.add((supply, SYN.encounterId, urnUuidLiteral(row["ENCOUNTER"])))
-                graph.add((supply, SYN.code, snomedCtLiteral(row["CODE"])))
-                graph.add((supply, SYN.description, plainLiteral(row["DESCRIPTION"])))
-                graph.add((supply, SYN.quantity, integerLiteral(row["QUANTITY"])))
+                add_required_literal(
+                    graph,
+                    supply,
+                    SYN.date,
+                    row["DATE"],
+                    dateLiteral,
+                    resource_name="Supply",
+                    field_name="DATE",
+                    row_index=index,
+                    normalizer=_normalize_date_prefix,
+                )
+                if patient_id is not None:
+                    graph.add((supply, SYN.patientId, urnUuidLiteral(patient_id)))
+                if encounter_id is not None:
+                    graph.add((supply, SYN.encounterId, urnUuidLiteral(encounter_id)))
+                add_required_literal(
+                    graph,
+                    supply,
+                    SYN.code,
+                    row["CODE"],
+                    snomedCtLiteral,
+                    resource_name="Supply",
+                    field_name="CODE",
+                    row_index=index,
+                    normalizer=normalize_code,
+                )
+                add_required_literal(
+                    graph,
+                    supply,
+                    SYN.description,
+                    row["DESCRIPTION"],
+                    plainLiteral,
+                    resource_name="Supply",
+                    field_name="DESCRIPTION",
+                    row_index=index,
+                )
+                add_required_literal(
+                    graph,
+                    supply,
+                    SYN.quantity,
+                    row["QUANTITY"],
+                    integerLiteral,
+                    resource_name="Supply",
+                    field_name="QUANTITY",
+                    row_index=index,
+                    normalizer=normalize_integer,
+                )
 
                 # Object Properties
-                graph.add((supply, SYN.isOrderedFor, patient))
-                graph.add((patient, SYN.hasHistoryOf, supply))
-                graph.add((supply, SYN.isOrderedDuring, encounter))
-                graph.add((encounter, SYN.hasOrdered, supply))
+                if patient_id is not None:
+                    patient = patientUri(patient_id)
+                    graph.add((supply, SYN.isOrderedFor, patient))
+                    graph.add((patient, SYN.hasHistoryOf, supply))
+                if encounter_id is not None:
+                    encounter = encounterUri(encounter_id)
+                    graph.add((supply, SYN.isOrderedDuring, encounter))
+                    graph.add((encounter, SYN.hasOrdered, supply))
 
                 bar()
