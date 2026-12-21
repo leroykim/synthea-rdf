@@ -1,26 +1,39 @@
-[tool.poetry]
+[project]
 name = "synthea-rdf"
 version = "0.2.0"
 description = "Semantic web representation for the Synthea."
-authors = ["Dae-young Kim <leroy.kim@umbc.edu>", "James Clavin <jclavin@umbc.edu>"]
-license = "GPL-3.0"
 readme = "README.md"
-packages = [
-{include = "synthea_rdf"},
-{include = "dua"},
-{include = "trustscore"},
-{include = "abstract"}
+license = { text = "GPL-3.0-or-later" }
+authors = [
+    { name = "Dae-young Kim", email = "leroy.kim@umbc.edu" },
+    { name = "James Clavin", email = "jclavin@umbc.edu" },
 ]
-[tool.poetry.dependencies]
-python = ">=3.8,<4.0"
-rdflib = "^6.3.2"
-pandas = "^2.0.1"
-alive-progress = "^3.1.2"
-panel = "^0.14.4"
-lorem-text = "^2.1"
-PyYAML = "^6.0"
+requires-python = ">=3.9,<3.14"
+dependencies = [
+    "rdflib>=6.3.2",
+    "pandas>=2.0.1",
+    "alive-progress>=3.1.2",
+    "panel>=0.14.4",
+    "lorem-text>=2.1",
+    "PyYAML>=6.0",
+    "psutil>=5.9",
+]
 
+[project.urls]
+"Source Code" = "https://github.com/leroykim/synthea-rdf"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+]
 
 [build-system]
-requires = ["poetry-core"]
-build-backend = "poetry.core.masonry.api"
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["synthea_rdf", "dua", "trustscore", "abstract"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

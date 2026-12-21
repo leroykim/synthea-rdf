@@ -1,4 +1,0 @@
-include synthea_ontology/*.png
-include synthea_ontology/*.ttl
-include gui/trustscore_dua_generator.py
-include gui/synthea_converter.py

@@ -7,14 +7,12 @@ Semantic web representation for the [Synthea<sup>TM</sup>](https://github.com/sy
 
 
 ## :hammer: Installation
-### Method 1: Poetry
-[Poetry installation guide](https://python-poetry.org/docs/)
-1. clone the repo
-2. `python3 -m venv .venv`
-3. `source .venv/bin/activate`
-4. `poetry install`
+### Method 1: uv (Recommended)
+[uv installation guide](https://docs.astral.sh/uv/getting-started/installation/)
+1. Clone the repo
+2. `uv sync`
 
-:electric_plug: Activate `.venv` environment everytime before using `synthea-rdf` by running `source .venv/bin/activate` command.
+:electric_plug: Run commands directly with `uv run <command>`, or activate `.venv` with `source .venv/bin/activate`.
 
 ### Method 2: Pip
 ```bash
@@ -56,7 +54,7 @@ do_shutdown: False
 After specification, simply run:
 
 ```bash
-python3 conversion.py
+uv run python conversion.py
 ```
 
 ### Running conversion process with [TMUX](https://github.com/tmux/tmux/wiki)
@@ -65,7 +63,7 @@ The bigger the data size, the more time that the data conversion needs. In this 
 
 Example:
 1. `$ tmux`
-2. `$ python3 conversion.py`
+2. `$ uv run python conversion.py`
 3. Press `[CTRL]+[b]`, then `[d]` to detach the TMUX session.
 4. Now it is okay to log off. (:warning:DO NOT SHUT DOWN THE MACHINE!!)
 5. `$ tmux a` to attach the session and check the progress
@@ -74,6 +72,6 @@ Example:
 Use [Trust score and Data Usage Agreement (DUA) generator](trustscore_dua_generator_gui.py) to generate optional `Trust Score` and `DUA` data.
 
 ```bash
-python3 trustscore_dua_generator.py
+uv run python trustscore_dua_generator_gui.py
 ```
 ![trustscore_dua_generator](synthea_ontology/trustscore_dua_generator.png)
