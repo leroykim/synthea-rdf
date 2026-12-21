@@ -543,13 +543,13 @@ syn:code rdf:type owl:DatatypeProperty ;
                                    )
                      ] ;
          rdfs:range [ rdf:type rdfs:Datatype ;
-                      owl:unionOf ( syn:hl7:CVX
+                      owl:unionOf ( rdf:PlainLiteral
+                                    syn:hl7:CVX
                                     syn:loinc:LOINC
                                     syn:snomed:SNOMED-CT
                                     syn:umls:RxNorm
                                   )
-                    ] ,
-                    rdf:PlainLiteral .
+                    ] .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#conditionDataProperty
@@ -711,6 +711,14 @@ syn:encounterId rdf:type owl:DatatypeProperty ;
                                           )
                             ] ;
                 rdfs:range syn:urn:uuid .
+
+
+###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#encounters
+syn:encounters rdf:type owl:DatatypeProperty ;
+               rdfs:subPropertyOf syn:providerDataProperty ;
+               rdfs:domain syn:Provider ;
+               rdfs:range xsd:integer ;
+               rdfs:comment "The number of Encounters performed by this Provider." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#endYear
@@ -991,6 +999,14 @@ syn:procedureDataProperty rdf:type owl:DatatypeProperty ;
                           rdfs:subPropertyOf syn:syntheaDataProperty .
 
 
+###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#procedures
+syn:procedures rdf:type owl:DatatypeProperty ;
+               rdfs:subPropertyOf syn:providerDataProperty ;
+               rdfs:domain syn:Provider ;
+               rdfs:range xsd:integer ;
+               rdfs:comment "The number of Procedures performed by this Provider." .
+
+
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#providerDataProperty
 syn:providerDataProperty rdf:type owl:DatatypeProperty ;
                          rdfs:subPropertyOf syn:syntheaDataProperty .
@@ -1158,10 +1174,17 @@ syn:syntheaDataProperty rdf:type owl:DatatypeProperty ;
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#system
 syn:system rdf:type owl:DatatypeProperty ;
-           rdfs:subPropertyOf syn:allergyDataProperty ;
-           rdfs:domain syn:Allergy ;
+           rdfs:subPropertyOf syn:allergyDataProperty ,
+                              syn:conditionDataProperty ,
+                              syn:procedureDataProperty ;
+           rdfs:domain [ rdf:type owl:Class ;
+                         owl:unionOf ( syn:Allergy
+                                       syn:Condition
+                                       syn:Procedure
+                                     )
+                       ] ;
            rdfs:range rdf:PlainLiteral ;
-           rdfs:comment "Terminology system of the Allergy code. RxNorm if this is a medication allergy, otherwise SNOMED-CT." .
+           rdfs:comment "Terminology system of the clinical code (e.g., SNOMED-CT, RxNorm, or Unknown)." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#totalClaimCost
@@ -1262,7 +1285,8 @@ syn:Allergy rdf:type owl:Class ;
                               owl:onProperty syn:code ;
                               owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ;
                               owl:onDataRange [ rdf:type rdfs:Datatype ;
-                                                owl:unionOf ( syn:snomed:SNOMED-CT
+                                                owl:unionOf ( rdf:PlainLiteral
+                                                              syn:snomed:SNOMED-CT
                                                               syn:umls:RxNorm
                                                             )
                                               ]
@@ -1335,7 +1359,14 @@ syn:Condition rdf:type owl:Class ;
                               [ rdf:type owl:Restriction ;
                                 owl:onProperty syn:code ;
                                 owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ;
-                                owl:onDataRange syn:snomed:SNOMED-CT
+                                owl:onDataRange [ rdf:type rdfs:Datatype ;
+                                                  owl:unionOf ( rdf:PlainLiteral
+                                                                syn:hl7:CVX
+                                                                syn:loinc:LOINC
+                                                                syn:snomed:SNOMED-CT
+                                                                syn:umls:RxNorm
+                                                              )
+                                                ]
                               ] ;
               rdfs:comment "Patient conditions or diagnoses." .
 
@@ -1486,7 +1517,14 @@ syn:Procedure rdf:type owl:Class ;
                               [ rdf:type owl:Restriction ;
                                 owl:onProperty syn:code ;
                                 owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ;
-                                owl:onDataRange syn:snomed:SNOMED-CT
+                                owl:onDataRange [ rdf:type rdfs:Datatype ;
+                                                  owl:unionOf ( rdf:PlainLiteral
+                                                                syn:hl7:CVX
+                                                                syn:loinc:LOINC
+                                                                syn:snomed:SNOMED-CT
+                                                                syn:umls:RxNorm
+                                                              )
+                                                ]
                               ] ;
               rdfs:comment "Patient procedure data including surgeries." .
 
