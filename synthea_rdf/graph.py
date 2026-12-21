@@ -70,6 +70,11 @@ class GraphBuilder:
             "providers.csv": self.convertProvider,
             "supplies.csv": self.convertSupply,
         }
+        self.CSV_DTYPES = {
+            "allergies.csv": {"CODE": str, "SYSTEM": str},
+            "conditions.csv": {"CODE": str, "SYSTEM": str},
+            "procedures.csv": {"CODE": str, "SYSTEM": str},
+        }
         # Optional Trustscore and DUA
         self.include_dua = include_dua
         self.include_trustscore = include_trustscore
@@ -95,7 +100,10 @@ class GraphBuilder:
                 continue
             resource_path = Path(self.csv_dir / file)
             if Path(resource_path).exists():
-                resource_df = pd.read_csv(resource_path)
+                resource_df = pd.read_csv(
+                    resource_path,
+                    dtype=self.CSV_DTYPES.get(file),
+                )
                 if len(resource_df.index) < chunk_size:
                     func(resource_df)
                     del resource_df

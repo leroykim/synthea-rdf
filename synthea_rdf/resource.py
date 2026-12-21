@@ -1,3 +1,5 @@
+import warnings
+import numpy as np
 from rdflib.namespace import RDF
 from alive_progress import alive_bar
 import pandas as pd
@@ -54,6 +56,63 @@ Issue:
 """
 
 
+def _normalize_required_string(value):
+    """Return a preserved string value, or None if missing/blank/NaN.
+
+    Avoids pandas float artifacts (e.g., ``609328004.0``) when a numeric code
+    column was inferred as float due to missing values in other rows.
+    """
+    if pd.isna(value):
+        return None
+    if isinstance(value, (float, np.floating)):
+        if value.is_integer():
+            return str(int(value))
+        return str(value)
+    if isinstance(value, (int, np.integer)) and not isinstance(value, bool):
+        return str(int(value))
+    text = str(value).strip()
+    if not text or text.lower() == "nan":
+        return None
+    return text
+
+
+def _format_integer_value(value):
+    """Return an integer string representation, or None if missing/blank/NaN."""
+    if pd.isna(value):
+        return None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, np.integer)):
+        return str(int(value))
+    if isinstance(value, (float, np.floating)):
+        if value.is_integer():
+            return str(int(value))
+        return str(value)
+    text = str(value).strip()
+    if not text or text.lower() == "nan":
+        return None
+    return text
+
+
+def _code_literal_for_system(code_str, system_str):
+    """Build an RDF Literal for a clinical code according to its code system.
+
+    Known terminology systems map to their dedicated Synthea datatypes.
+    Unknown or unrecognized systems fall back to ``rdf:PlainLiteral`` so that
+    no incorrect terminology datatype is assigned.
+    """
+    normalized_system = system_str.strip().upper() if system_str else ""
+    if normalized_system == "SNOMED-CT":
+        return snomedCtLiteral(code_str)
+    if normalized_system == "RXNORM":
+        return umlsRxnormLiteral(code_str)
+    if normalized_system == "LOINC":
+        return loincLiteral(code_str)
+    if normalized_system in {"CVX", "HL7:CVX"}:
+        return hl7CvxLiteral(code_str)
+    return plainLiteral(code_str)
+
+
 class Allergy(Resource):
     def __init__(self, df):
         self.__resource_df = df
@@ -67,13 +126,27 @@ class Allergy(Resource):
         self.__resource_df = value
 
     def convert(self, graph):
-        """
-        Issue:
-            - [ ] There are no allergy data in the dataset (10 patients)
-                  so I should test this conversion with a larger dataset.
-            - [ ] syn:code should be decided by the syn:system
+        """Convert Allergy rows to RDF triples.
+
+        Preserves ``CODE`` with a datatype determined by ``SYSTEM``
+        (``SNOMED-CT``, ``RxNorm``, or ``rdf:PlainLiteral`` for ``Unknown`` /
+        unrecognized systems).
         """
         rows = self.__resource_df.shape[0]
+        columns = set(self.__resource_df.columns)
+        if "CODE" not in columns:
+            warnings.warn(
+                "Required column 'CODE' is missing from Allergy dataset.",
+                UserWarning,
+                stacklevel=2,
+            )
+        if "SYSTEM" not in columns:
+            warnings.warn(
+                "Required column 'SYSTEM' is missing from Allergy dataset.",
+                UserWarning,
+                stacklevel=2,
+            )
+
         with alive_bar(rows, force_tty=True, title="Allergy Conversion") as bar:
             for index, row in self.__resource_df.iterrows():
                 # Create name of the allergy class individual
@@ -86,7 +159,41 @@ class Allergy(Resource):
                 graph.add((allergy, SYN.startDate, dateLiteral(row["START"])))
                 graph.add((allergy, SYN.patientId, urnUuidLiteral(row["PATIENT"])))
                 graph.add((allergy, SYN.encounterId, urnUuidLiteral(row["ENCOUNTER"])))
-                graph.add((allergy, SYN.system, plainLiteral(row["SYSTEM"])))
+
+                system_val = (
+                    _normalize_required_string(row["SYSTEM"])
+                    if "SYSTEM" in columns
+                    else None
+                )
+                if system_val is not None:
+                    graph.add((allergy, SYN.system, plainLiteral(system_val)))
+                elif "SYSTEM" in columns:
+                    warnings.warn(
+                        f"Missing required SYSTEM value for Allergy row {index}.",
+                        UserWarning,
+                        stacklevel=2,
+                    )
+
+                code_val = (
+                    _normalize_required_string(row["CODE"])
+                    if "CODE" in columns
+                    else None
+                )
+                if code_val is not None:
+                    graph.add(
+                        (
+                            allergy,
+                            SYN.code,
+                            _code_literal_for_system(code_val, system_val),
+                        )
+                    )
+                elif "CODE" in columns:
+                    warnings.warn(
+                        f"Missing required CODE value for Allergy row {index}.",
+                        UserWarning,
+                        stacklevel=2,
+                    )
+
                 graph.add((allergy, SYN.description, plainLiteral(row["DESCRIPTION"])))
 
                 # Object Properties
@@ -347,6 +454,14 @@ class Condition(Resource):
 
     def convert(self, graph):
         rows = self.__resource_df.shape[0]
+        columns = set(self.__resource_df.columns)
+        if "SYSTEM" not in columns:
+            warnings.warn(
+                "Required column 'SYSTEM' is missing from Condition dataset.",
+                UserWarning,
+                stacklevel=2,
+            )
+
         with alive_bar(rows, force_tty=True, title="Condition Conversion") as bar:
             for index, row in self.__resource_df.iterrows():
                 # Create name of the condition class individual
@@ -361,7 +476,37 @@ class Condition(Resource):
                 graph.add(
                     (condition, SYN.encounterId, urnUuidLiteral(row["ENCOUNTER"]))
                 )
-                graph.add((condition, SYN.code, snomedCtLiteral(row["CODE"])))
+
+                system_val = (
+                    _normalize_required_string(row["SYSTEM"])
+                    if "SYSTEM" in columns
+                    else None
+                )
+                if system_val is not None:
+                    graph.add((condition, SYN.system, plainLiteral(system_val)))
+                elif "SYSTEM" in columns:
+                    warnings.warn(
+                        f"Missing required SYSTEM value for Condition row {index}.",
+                        UserWarning,
+                        stacklevel=2,
+                    )
+
+                code_val = _normalize_required_string(row["CODE"])
+                if code_val is not None:
+                    graph.add(
+                        (
+                            condition,
+                            SYN.code,
+                            _code_literal_for_system(code_val, system_val),
+                        )
+                    )
+                else:
+                    warnings.warn(
+                        f"Missing required CODE value for Condition row {index}.",
+                        UserWarning,
+                        stacklevel=2,
+                    )
+
                 graph.add(
                     (condition, SYN.description, plainLiteral(row["DESCRIPTION"]))
                 )
@@ -1004,6 +1149,14 @@ class Procedure(Resource):
 
     def convert(self, graph):
         rows = self.__resource_df.shape[0]
+        columns = set(self.__resource_df.columns)
+        if "SYSTEM" not in columns:
+            warnings.warn(
+                "Required column 'SYSTEM' is missing from Procedure dataset.",
+                UserWarning,
+                stacklevel=2,
+            )
+
         with alive_bar(rows, force_tty=True, title="Procedure Conversion") as bar:
             for index, row in self.__resource_df.iterrows():
                 # Create name of the procedure class individual
@@ -1018,7 +1171,37 @@ class Procedure(Resource):
                 graph.add(
                     (procedure, SYN.encounterId, urnUuidLiteral(row["ENCOUNTER"]))
                 )
-                graph.add((procedure, SYN.code, snomedCtLiteral(row["CODE"])))
+
+                system_val = (
+                    _normalize_required_string(row["SYSTEM"])
+                    if "SYSTEM" in columns
+                    else None
+                )
+                if system_val is not None:
+                    graph.add((procedure, SYN.system, plainLiteral(system_val)))
+                elif "SYSTEM" in columns:
+                    warnings.warn(
+                        f"Missing required SYSTEM value for Procedure row {index}.",
+                        UserWarning,
+                        stacklevel=2,
+                    )
+
+                code_val = _normalize_required_string(row["CODE"])
+                if code_val is not None:
+                    graph.add(
+                        (
+                            procedure,
+                            SYN.code,
+                            _code_literal_for_system(code_val, system_val),
+                        )
+                    )
+                else:
+                    warnings.warn(
+                        f"Missing required CODE value for Procedure row {index}.",
+                        UserWarning,
+                        stacklevel=2,
+                    )
+
                 graph.add(
                     (procedure, SYN.description, plainLiteral(row["DESCRIPTION"]))
                 )
@@ -1047,6 +1230,18 @@ class Provider(Resource):
 
     def convert(self, graph):
         rows = self.__resource_df.shape[0]
+        columns = set(self.__resource_df.columns)
+        has_utilization = "UTILIZATION" in columns
+        has_encounters = "ENCOUNTERS" in columns
+        has_procedures = "PROCEDURES" in columns
+        if not has_utilization and not (has_encounters and has_procedures):
+            warnings.warn(
+                "Provider dataset is missing required activity count columns "
+                "(expected ENCOUNTERS and PROCEDURES, or legacy UTILIZATION).",
+                UserWarning,
+                stacklevel=2,
+            )
+
         # user_trust = generate_user_trust(rows)
         with alive_bar(rows, force_tty=True, title="Provider Conversion") as bar:
             for index, row in self.__resource_df.iterrows():
@@ -1067,10 +1262,42 @@ class Provider(Resource):
                 graph.add((provider, SYN.speciality, plainLiteral(row["SPECIALITY"])))
                 graph.add((provider, SYN.address, plainLiteral(row["ADDRESS"])))
                 graph.add((provider, SYN.city, plainLiteral(row["CITY"])))
-                if "UTILIZATION" in self.__resource_df.columns:
-                    graph.add(
-                        (provider, SYN.utilization, integerLiteral(row["UTILIZATION"]))
-                    )
+                if has_utilization:
+                    utilization_val = _format_integer_value(row["UTILIZATION"])
+                    if utilization_val is not None:
+                        graph.add(
+                            (provider, SYN.utilization, integerLiteral(utilization_val))
+                        )
+                    else:
+                        warnings.warn(
+                            f"Missing required UTILIZATION value for Provider row {index}.",
+                            UserWarning,
+                            stacklevel=2,
+                        )
+                if has_encounters:
+                    encounters_val = _format_integer_value(row["ENCOUNTERS"])
+                    if encounters_val is not None:
+                        graph.add(
+                            (provider, SYN.encounters, integerLiteral(encounters_val))
+                        )
+                    else:
+                        warnings.warn(
+                            f"Missing required ENCOUNTERS value for Provider row {index}.",
+                            UserWarning,
+                            stacklevel=2,
+                        )
+                if has_procedures:
+                    procedures_val = _format_integer_value(row["PROCEDURES"])
+                    if procedures_val is not None:
+                        graph.add(
+                            (provider, SYN.procedures, integerLiteral(procedures_val))
+                        )
+                    else:
+                        warnings.warn(
+                            f"Missing required PROCEDURES value for Provider row {index}.",
+                            UserWarning,
+                            stacklevel=2,
+                        )
 
                 # Object Properties
                 graph.add(
