@@ -8,7 +8,7 @@
 # (including inverse links, DUA and trust scores) are allowed. Referenced IRIs
 # follow abstract/uri.py. Their target triples may live in a different file.
 # Datatypes follow abstract/literal.py, including midnight dateTimes for dates.
-# Optional diagnoses and reasons may contain pandas' "nan" placeholder.
+# Optional diagnoses and reasons are omitted when missing and must be valid when present.
 # Per-record value checks: count properties must be >= 0 (Supply quantity >= 1),
 # and cost/revenue properties must be finite non-negative numbers (>= 0, no NaN/INF).
 
@@ -51,13 +51,13 @@ shape:codeMultiSystemProperty a sh:PropertyShape ;
     sh:minCount 1 ;
     sh:maxCount 1 ;
     sh:pattern "\\S" ;
-    sh:not [ sh:pattern "^nan$" ;
+    sh:not [ sh:pattern "^(nan|<NA>|None)$" ;
     sh:flags "i" ] ;
     sh:or (
-        [ sh:datatype syn:snomed:SNOMED-CT ]
-        [ sh:datatype syn:umls:RxNorm ]
-        [ sh:datatype syn:loinc:LOINC ]
-        [ sh:datatype syn:hl7:CVX ]
+        [ sh:datatype syn:snomed:SNOMED-CT ; sh:pattern "^[0-9]{6,18}$" ]
+        [ sh:datatype syn:umls:RxNorm ; sh:pattern "^[0-9]+$" ]
+        [ sh:datatype syn:loinc:LOINC ; sh:pattern "^([0-9]+-[0-9]+|[A-Za-z][0-9]+-[0-9]+|[0-9]+|QALY|DALY|QOLS)$" ]
+        [ sh:datatype syn:hl7:CVX ; sh:pattern "^[0-9]+$" ]
         [ sh:datatype rdf:PlainLiteral ]
     ) .
 
@@ -66,9 +66,8 @@ shape:codeSnomedProperty a sh:PropertyShape ;
     sh:minCount 1 ;
     sh:maxCount 1 ;
     sh:datatype syn:snomed:SNOMED-CT ;
-    sh:pattern "\\S" ;
-    sh:not [ sh:pattern "^nan$" ;
-    sh:flags "i" ] .
+    sh:pattern "^[0-9]{6,18}$" ;
+    sh:message "SNOMED-CT code must be a 6-to-18 digit identifier without decimal suffixes or missing-value placeholders." .
 
 shape:dateTimeProperty a sh:PropertyShape ;
     sh:path syn:dateTime ;
@@ -198,9 +197,8 @@ shape:procedureCodeProperty a sh:PropertyShape ;
     sh:minCount 1 ;
     sh:maxCount 1 ;
     sh:datatype syn:snomed:SNOMED-CT ;
-    sh:pattern "\\S" ;
-    sh:not [ sh:pattern "^nan$" ;
-    sh:flags "i" ] .
+    sh:pattern "^[0-9]{6,18}$" ;
+    sh:message "SNOMED-CT procedureCode must be a 6-to-18 digit identifier without decimal suffixes or missing-value placeholders." .
 
 shape:providerIdProperty a sh:PropertyShape ;
     sh:path syn:providerId ;
@@ -213,13 +211,17 @@ shape:reasonCodeProperty a sh:PropertyShape ;
     sh:path syn:reasonCode ;
     sh:maxCount 1 ;
     sh:datatype syn:snomed:SNOMED-CT ;
-    sh:minLength 1 .
+    sh:pattern "^[0-9]{6,18}$" ;
+    sh:message "Optional syn:reasonCode, when present, must be a 6-to-18 digit SNOMED-CT identifier without decimal suffixes or missing-value placeholders." .
 
 shape:reasonDescriptionProperty a sh:PropertyShape ;
     sh:path syn:reasonDescription ;
     sh:maxCount 1 ;
     sh:datatype rdf:PlainLiteral ;
-    sh:minLength 1 .
+    sh:pattern "\\S" ;
+    sh:not [ sh:pattern "^(nan|<NA>|None)$" ;
+    sh:flags "i" ] ;
+    sh:message "Optional syn:reasonDescription, when present, must be a non-blank string and not a missing-value placeholder." .
 
 shape:revenueProperty a sh:PropertyShape ;
     sh:path syn:revenue ;
@@ -273,11 +275,11 @@ shape:AllergyShape a sh:NodeShape ;
           sh:minCount 1 ;
           sh:maxCount 1 ;
           sh:pattern "\\S" ;
-          sh:not [ sh:pattern "^nan$" ;
+          sh:not [ sh:pattern "^(nan|<NA>|None)$" ;
           sh:flags "i" ] ;
           sh:or (
-              [ sh:datatype syn:snomed:SNOMED-CT ]
-              [ sh:datatype syn:umls:RxNorm ]
+              [ sh:datatype syn:snomed:SNOMED-CT ; sh:pattern "^[0-9]{6,18}$" ]
+              [ sh:datatype syn:umls:RxNorm ; sh:pattern "^[0-9]+$" ]
               [ sh:datatype rdf:PlainLiteral ]
           ) ],
         shape:descriptionProperty,
@@ -308,14 +310,14 @@ shape:ClaimShape a sh:NodeShape ;
         shape:providerIdProperty,
         [ sh:path syn:departmentId ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype syn:urn:uuid ; sh:pattern "^[0-9]+$" ],
         [ sh:path syn:patientDepartmentId ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype syn:urn:uuid ; sh:pattern "^[0-9]+$" ],
-        [ sh:path syn:diagnosis1 ; sh:maxCount 1 ; sh:datatype syn:snomed:SNOMED-CT ; sh:minLength 1 ],
-        [ sh:path syn:diagnosis2 ; sh:maxCount 1 ; sh:datatype syn:snomed:SNOMED-CT ; sh:minLength 1 ],
-        [ sh:path syn:diagnosis3 ; sh:maxCount 1 ; sh:datatype syn:snomed:SNOMED-CT ; sh:minLength 1 ],
-        [ sh:path syn:diagnosis4 ; sh:maxCount 1 ; sh:datatype syn:snomed:SNOMED-CT ; sh:minLength 1 ],
-        [ sh:path syn:diagnosis5 ; sh:maxCount 1 ; sh:datatype syn:snomed:SNOMED-CT ; sh:minLength 1 ],
-        [ sh:path syn:diagnosis6 ; sh:maxCount 1 ; sh:datatype syn:snomed:SNOMED-CT ; sh:minLength 1 ],
-        [ sh:path syn:diagnosis7 ; sh:maxCount 1 ; sh:datatype syn:snomed:SNOMED-CT ; sh:minLength 1 ],
-        [ sh:path syn:diagnosis8 ; sh:maxCount 1 ; sh:datatype syn:snomed:SNOMED-CT ; sh:minLength 1 ],
+        [ sh:path syn:diagnosis1 ; sh:maxCount 1 ; sh:datatype syn:snomed:SNOMED-CT ; sh:pattern "^[0-9]{6,18}$" ; sh:message "Optional syn:diagnosis1, when present, must be a 6-to-18 digit SNOMED-CT identifier." ],
+        [ sh:path syn:diagnosis2 ; sh:maxCount 1 ; sh:datatype syn:snomed:SNOMED-CT ; sh:pattern "^[0-9]{6,18}$" ; sh:message "Optional syn:diagnosis2, when present, must be a 6-to-18 digit SNOMED-CT identifier." ],
+        [ sh:path syn:diagnosis3 ; sh:maxCount 1 ; sh:datatype syn:snomed:SNOMED-CT ; sh:pattern "^[0-9]{6,18}$" ; sh:message "Optional syn:diagnosis3, when present, must be a 6-to-18 digit SNOMED-CT identifier." ],
+        [ sh:path syn:diagnosis4 ; sh:maxCount 1 ; sh:datatype syn:snomed:SNOMED-CT ; sh:pattern "^[0-9]{6,18}$" ; sh:message "Optional syn:diagnosis4, when present, must be a 6-to-18 digit SNOMED-CT identifier." ],
+        [ sh:path syn:diagnosis5 ; sh:maxCount 1 ; sh:datatype syn:snomed:SNOMED-CT ; sh:pattern "^[0-9]{6,18}$" ; sh:message "Optional syn:diagnosis5, when present, must be a 6-to-18 digit SNOMED-CT identifier." ],
+        [ sh:path syn:diagnosis6 ; sh:maxCount 1 ; sh:datatype syn:snomed:SNOMED-CT ; sh:pattern "^[0-9]{6,18}$" ; sh:message "Optional syn:diagnosis6, when present, must be a 6-to-18 digit SNOMED-CT identifier." ],
+        [ sh:path syn:diagnosis7 ; sh:maxCount 1 ; sh:datatype syn:snomed:SNOMED-CT ; sh:pattern "^[0-9]{6,18}$" ; sh:message "Optional syn:diagnosis7, when present, must be a 6-to-18 digit SNOMED-CT identifier." ],
+        [ sh:path syn:diagnosis8 ; sh:maxCount 1 ; sh:datatype syn:snomed:SNOMED-CT ; sh:pattern "^[0-9]{6,18}$" ; sh:message "Optional syn:diagnosis8, when present, must be a 6-to-18 digit SNOMED-CT identifier." ],
         [ sh:path syn:currentIllnessDate ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:dateTime ],
         [ sh:path syn:serviceDate ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:dateTime ],
         [ sh:path syn:isAssociatedWith ;
@@ -351,7 +353,14 @@ shape:ClaimTransactionShape a sh:NodeShape ;
           sh:maxCount 1 ;
           sh:datatype syn:urn:uuid ;
           sh:pattern "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" ],
-        shape:procedureCodeProperty,
+        [ sh:path syn:procedureCode ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype syn:snomed:SNOMED-CT ;
+          sh:pattern "^[0-9A-Za-z]+(-[0-9A-Za-z]+)*$" ;
+          sh:not [ sh:pattern "^(nan|<NA>|None)$" ;
+          sh:flags "i" ] ;
+          sh:message "ClaimTransaction syn:procedureCode must be a valid clinical code without decimal suffixes or missing-value placeholders." ],
         shape:providerIdProperty,
         [ sh:path syn:isTransactionFor ;
           sh:minCount 1 ;
@@ -493,44 +502,43 @@ shape:ImagingStudyShape a sh:NodeShape ;
           sh:minCount 1 ;
           sh:maxCount 1 ;
           sh:datatype syn:snomed:SNOMED-CT ;
-          sh:pattern "\\S" ;
-          sh:not [ sh:pattern "^nan$" ;
-          sh:flags "i" ] ],
+          sh:pattern "^[0-9]{6,18}$" ;
+          sh:message "SNOMED-CT bodySiteCode must be a 6-to-18 digit identifier." ],
         [ sh:path syn:bodySiteDescription ;
           sh:minCount 1 ;
           sh:maxCount 1 ;
           sh:datatype rdf:PlainLiteral ;
           sh:pattern "\\S" ;
-          sh:not [ sh:pattern "^nan$" ;
+          sh:not [ sh:pattern "^(nan|<NA>)$" ;
           sh:flags "i" ] ],
         [ sh:path syn:modalityCode ;
           sh:minCount 1 ;
           sh:maxCount 1 ;
           sh:datatype syn:dicom:DICOM-DCM ;
-          sh:pattern "\\S" ;
-          sh:not [ sh:pattern "^nan$" ;
-          sh:flags "i" ] ],
+          sh:pattern "^[A-Za-z0-9]+$" ;
+          sh:not [ sh:pattern "^(nan|<NA>|None)$" ;
+          sh:flags "i" ] ;
+          sh:message "DICOM modalityCode must be a non-empty alphanumeric code." ],
         [ sh:path syn:modalityDescription ;
           sh:minCount 1 ;
           sh:maxCount 1 ;
           sh:datatype rdf:PlainLiteral ;
           sh:pattern "\\S" ;
-          sh:not [ sh:pattern "^nan$" ;
+          sh:not [ sh:pattern "^(nan|<NA>)$" ;
           sh:flags "i" ] ],
         [ sh:path syn:instanceUid ;
           sh:minCount 1 ;
           sh:maxCount 1 ;
           sh:datatype syn:dicom:UID ;
           sh:pattern "\\S" ;
-          sh:not [ sh:pattern "^nan$" ;
+          sh:not [ sh:pattern "^(nan|<NA>|None)$" ;
           sh:flags "i" ] ],
         [ sh:path syn:sopCode ;
           sh:minCount 1 ;
           sh:maxCount 1 ;
           sh:datatype syn:dicom:DICOM-SOP ;
-          sh:pattern "\\S" ;
-          sh:not [ sh:pattern "^nan$" ;
-          sh:flags "i" ] ],
+          sh:pattern "^[0-9]+([.][0-9]+)+$" ;
+          sh:message "DICOM SOP code must be a valid dotted OID." ],
         [ sh:path syn:sopDescription ;
           sh:minCount 1 ;
           sh:maxCount 1 ;
@@ -553,9 +561,8 @@ shape:ImmunizationShape a sh:NodeShape ;
           sh:minCount 1 ;
           sh:maxCount 1 ;
           sh:datatype syn:hl7:CVX ;
-          sh:pattern "\\S" ;
-          sh:not [ sh:pattern "^nan$" ;
-          sh:flags "i" ] ],
+          sh:pattern "^[0-9]+$" ;
+          sh:message "HL7 CVX code must be a numeric identifier without decimal suffixes." ],
         shape:descriptionProperty,
         [ sh:path syn:cost ;
           sh:minCount 1 ;
@@ -578,9 +585,8 @@ shape:MedicationShape a sh:NodeShape ;
           sh:minCount 1 ;
           sh:maxCount 1 ;
           sh:datatype syn:umls:RxNorm ;
-          sh:pattern "\\S" ;
-          sh:not [ sh:pattern "^nan$" ;
-          sh:flags "i" ] ],
+          sh:pattern "^[0-9]+$" ;
+          sh:message "RxNorm code must be a numeric identifier without decimal suffixes." ],
         shape:descriptionProperty,
         shape:baseCostProperty,
         shape:payerCoverageProperty,
@@ -622,9 +628,10 @@ shape:ObservationShape a sh:NodeShape ;
           sh:minCount 1 ;
           sh:maxCount 1 ;
           sh:datatype syn:loinc:LOINC ;
-          sh:pattern "\\S" ;
-          sh:not [ sh:pattern "^nan$" ;
-          sh:flags "i" ] ],
+          sh:pattern "^([0-9]+-[0-9]+|[A-Za-z][0-9]+-[0-9]+|[0-9]+|QALY|DALY|QOLS)$" ;
+          sh:not [ sh:pattern "^(nan|<NA>|None)$" ;
+          sh:flags "i" ] ;
+          sh:message "Observation syn:code must be a valid LOINC or Synthea observation code without decimal suffixes or missing-value placeholders." ],
         shape:descriptionProperty,
         [ sh:path syn:value ;
           sh:minCount 1 ;
