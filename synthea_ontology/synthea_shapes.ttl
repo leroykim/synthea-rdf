@@ -1,0 +1,857 @@
+# Synthea CSV -> RDF, SHACL Core profile for synthea_rdf/resource.py.
+# https://synthea.mitre.org/
+# https://github.com/synthetichealth/synthea/wiki/CSV-File-Data-Dictionary
+# https://github.com/synthetichealth/synthea/blob/master/src/main/java/org/mitre/synthea/export/CSVExporter.java
+#
+# Validate typed records without inference, one export file at a time or merged.
+# Only mapped fields and outbound references are required. Other properties
+# (including inverse links, DUA and trust scores) are allowed. Referenced IRIs
+# follow abstract/uri.py. Their target triples may live in a different file.
+# Datatypes follow abstract/literal.py, including midnight dateTimes for dates.
+# Optional diagnoses and reasons may contain pandas' "nan" placeholder.
+# Per-record value checks: count properties must be >= 0 (Supply quantity >= 1),
+# and cost/revenue properties must be finite non-negative numbers (>= 0, no NaN/INF).
+
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix syn: <https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#> .
+@prefix shape: <https://knacc.umbc.edu/dae-young/kim/ontologies/synthea/shapes#> .
+
+# Shared property shapes
+
+shape:addressProperty a sh:PropertyShape ;
+    sh:path syn:address ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype rdf:PlainLiteral ;
+    sh:pattern "\\S" ;
+    sh:not [ sh:pattern "^nan$" ;
+    sh:flags "i" ] .
+
+shape:baseCostProperty a sh:PropertyShape ;
+    sh:path syn:baseCost ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype xsd:float ;
+    sh:minInclusive 0 ;
+    sh:pattern "^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$" .
+
+shape:cityProperty a sh:PropertyShape ;
+    sh:path syn:city ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype rdf:PlainLiteral ;
+    sh:pattern "\\S" ;
+    sh:not [ sh:pattern "^nan$" ;
+    sh:flags "i" ] .
+
+shape:codeMultiSystemProperty a sh:PropertyShape ;
+    sh:path syn:code ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:pattern "\\S" ;
+    sh:not [ sh:pattern "^nan$" ;
+    sh:flags "i" ] ;
+    sh:or (
+        [ sh:datatype syn:snomed:SNOMED-CT ]
+        [ sh:datatype syn:umls:RxNorm ]
+        [ sh:datatype syn:loinc:LOINC ]
+        [ sh:datatype syn:hl7:CVX ]
+        [ sh:datatype rdf:PlainLiteral ]
+    ) .
+
+shape:codeSnomedProperty a sh:PropertyShape ;
+    sh:path syn:code ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype syn:snomed:SNOMED-CT ;
+    sh:pattern "\\S" ;
+    sh:not [ sh:pattern "^nan$" ;
+    sh:flags "i" ] .
+
+shape:dateTimeProperty a sh:PropertyShape ;
+    sh:path syn:dateTime ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype xsd:dateTime .
+
+shape:descriptionProperty a sh:PropertyShape ;
+    sh:path syn:description ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype rdf:PlainLiteral ;
+    sh:pattern "\\S" ;
+    sh:not [ sh:pattern "^nan$" ;
+    sh:flags "i" ] .
+
+shape:encounterIdProperty a sh:PropertyShape ;
+    sh:path syn:encounterId ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype syn:urn:uuid ;
+    sh:pattern "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" .
+
+shape:genderProperty a sh:PropertyShape ;
+    sh:path syn:gender ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype rdf:PlainLiteral ;
+    sh:in ( "M"^^rdf:PlainLiteral "F"^^rdf:PlainLiteral ) .
+
+shape:idProperty a sh:PropertyShape ;
+    sh:path syn:id ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype syn:urn:uuid ;
+    sh:pattern "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" .
+
+shape:isAboutProperty a sh:PropertyShape ;
+    sh:path syn:isAbout ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:nodeKind sh:IRI ;
+    sh:pattern "^https://knacc[.]umbc[.]edu/dae-young/kim/ontologies/synthea#patient_[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" .
+
+shape:isCoveredByProperty a sh:PropertyShape ;
+    sh:path syn:isCoveredBy ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:nodeKind sh:IRI ;
+    sh:pattern "^https://knacc[.]umbc[.]edu/dae-young/kim/ontologies/synthea#payer_[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" .
+
+shape:isDiagnosedDuringProperty a sh:PropertyShape ;
+    sh:path syn:isDiagnosedDuring ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:nodeKind sh:IRI ;
+    sh:pattern "^https://knacc[.]umbc[.]edu/dae-young/kim/ontologies/synthea#encounter_[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" .
+
+shape:isOrderedDuringProperty a sh:PropertyShape ;
+    sh:path syn:isOrderedDuring ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:nodeKind sh:IRI ;
+    sh:pattern "^https://knacc[.]umbc[.]edu/dae-young/kim/ontologies/synthea#encounter_[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" .
+
+shape:isOrderedForProperty a sh:PropertyShape ;
+    sh:path syn:isOrderedFor ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:nodeKind sh:IRI ;
+    sh:pattern "^https://knacc[.]umbc[.]edu/dae-young/kim/ontologies/synthea#patient_[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" .
+
+shape:isPrescribedDuringProperty a sh:PropertyShape ;
+    sh:path syn:isPrescribedDuring ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:nodeKind sh:IRI ;
+    sh:pattern "^https://knacc[.]umbc[.]edu/dae-young/kim/ontologies/synthea#encounter_[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" .
+
+shape:isPrescribedForProperty a sh:PropertyShape ;
+    sh:path syn:isPrescribedFor ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:nodeKind sh:IRI ;
+    sh:pattern "^https://knacc[.]umbc[.]edu/dae-young/kim/ontologies/synthea#patient_[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" .
+
+shape:nameProperty a sh:PropertyShape ;
+    sh:path syn:name ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype rdf:PlainLiteral ;
+    sh:pattern "\\S" ;
+    sh:not [ sh:pattern "^nan$" ;
+    sh:flags "i" ] .
+
+shape:organizationIdProperty a sh:PropertyShape ;
+    sh:path syn:organizationId ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype syn:urn:uuid ;
+    sh:pattern "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" .
+
+shape:patientIdProperty a sh:PropertyShape ;
+    sh:path syn:patientId ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype syn:urn:uuid ;
+    sh:pattern "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" .
+
+shape:payerCoverageProperty a sh:PropertyShape ;
+    sh:path syn:payerCoverage ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype xsd:float ;
+    sh:minInclusive 0 ;
+    sh:pattern "^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$" .
+
+shape:payerIdProperty a sh:PropertyShape ;
+    sh:path syn:payerId ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype syn:urn:uuid ;
+    sh:pattern "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" .
+
+shape:procedureCodeProperty a sh:PropertyShape ;
+    sh:path syn:procedureCode ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype syn:snomed:SNOMED-CT ;
+    sh:pattern "\\S" ;
+    sh:not [ sh:pattern "^nan$" ;
+    sh:flags "i" ] .
+
+shape:providerIdProperty a sh:PropertyShape ;
+    sh:path syn:providerId ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype syn:urn:uuid ;
+    sh:pattern "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" .
+
+shape:reasonCodeProperty a sh:PropertyShape ;
+    sh:path syn:reasonCode ;
+    sh:maxCount 1 ;
+    sh:datatype syn:snomed:SNOMED-CT ;
+    sh:minLength 1 .
+
+shape:reasonDescriptionProperty a sh:PropertyShape ;
+    sh:path syn:reasonDescription ;
+    sh:maxCount 1 ;
+    sh:datatype rdf:PlainLiteral ;
+    sh:minLength 1 .
+
+shape:revenueProperty a sh:PropertyShape ;
+    sh:path syn:revenue ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype xsd:float ;
+    sh:minInclusive 0 ;
+    sh:pattern "^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$" .
+
+shape:startDateProperty a sh:PropertyShape ;
+    sh:path syn:startDate ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype xsd:dateTime .
+
+shape:startDateTimeProperty a sh:PropertyShape ;
+    sh:path syn:startDateTime ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype xsd:dateTime .
+
+shape:systemProperty a sh:PropertyShape ;
+    sh:path syn:system ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype rdf:PlainLiteral ;
+    sh:pattern "\\S" ;
+    sh:not [ sh:pattern "^nan$" ;
+    sh:flags "i" ] .
+
+# Record shapes
+
+shape:AllergyShape a sh:NodeShape ;
+    sh:targetClass syn:Allergy ;
+    sh:nodeKind sh:IRI ;
+    # Match syn:code datatype to syn:system; Unknown or unrecognized systems use rdf:PlainLiteral.
+    sh:or (
+        [ sh:property [ sh:path syn:system ; sh:pattern "^SNOMED-CT$" ; sh:flags "i" ],
+                      [ sh:path syn:code ; sh:datatype syn:snomed:SNOMED-CT ] ]
+        [ sh:property [ sh:path syn:system ; sh:pattern "^RxNorm$" ; sh:flags "i" ],
+                      [ sh:path syn:code ; sh:datatype syn:umls:RxNorm ] ]
+        [ sh:property [ sh:path syn:system ; sh:not [ sh:pattern "^(SNOMED-CT|RxNorm)$" ; sh:flags "i" ] ],
+                      [ sh:path syn:code ; sh:datatype rdf:PlainLiteral ] ]
+    ) ;
+    sh:property
+        shape:startDateProperty,
+        shape:patientIdProperty,
+        shape:encounterIdProperty,
+        shape:systemProperty,
+        [ sh:path syn:code ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:pattern "\\S" ;
+          sh:not [ sh:pattern "^nan$" ;
+          sh:flags "i" ] ;
+          sh:or (
+              [ sh:datatype syn:snomed:SNOMED-CT ]
+              [ sh:datatype syn:umls:RxNorm ]
+              [ sh:datatype rdf:PlainLiteral ]
+          ) ],
+        shape:descriptionProperty,
+        shape:isAboutProperty,
+        shape:isDiagnosedDuringProperty .
+
+shape:CarePlanShape a sh:NodeShape ;
+    sh:targetClass syn:CarePlan ;
+    sh:nodeKind sh:IRI ;
+    sh:property
+        [ sh:path syn:start ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:dateTime ],
+        shape:patientIdProperty,
+        shape:encounterIdProperty,
+        shape:codeSnomedProperty,
+        shape:descriptionProperty,
+        shape:reasonCodeProperty,
+        shape:reasonDescriptionProperty,
+        shape:isAboutProperty,
+        shape:isOrderedDuringProperty .
+
+shape:ClaimShape a sh:NodeShape ;
+    sh:targetClass syn:Claim ;
+    sh:nodeKind sh:IRI ;
+    # Department IDs and transaction charge IDs are numeric despite their RDF datatype.
+    sh:property
+        shape:idProperty,
+        shape:patientIdProperty,
+        shape:providerIdProperty,
+        [ sh:path syn:departmentId ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype syn:urn:uuid ; sh:pattern "^[0-9]+$" ],
+        [ sh:path syn:patientDepartmentId ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype syn:urn:uuid ; sh:pattern "^[0-9]+$" ],
+        [ sh:path syn:diagnosis1 ; sh:maxCount 1 ; sh:datatype syn:snomed:SNOMED-CT ; sh:minLength 1 ],
+        [ sh:path syn:diagnosis2 ; sh:maxCount 1 ; sh:datatype syn:snomed:SNOMED-CT ; sh:minLength 1 ],
+        [ sh:path syn:diagnosis3 ; sh:maxCount 1 ; sh:datatype syn:snomed:SNOMED-CT ; sh:minLength 1 ],
+        [ sh:path syn:diagnosis4 ; sh:maxCount 1 ; sh:datatype syn:snomed:SNOMED-CT ; sh:minLength 1 ],
+        [ sh:path syn:diagnosis5 ; sh:maxCount 1 ; sh:datatype syn:snomed:SNOMED-CT ; sh:minLength 1 ],
+        [ sh:path syn:diagnosis6 ; sh:maxCount 1 ; sh:datatype syn:snomed:SNOMED-CT ; sh:minLength 1 ],
+        [ sh:path syn:diagnosis7 ; sh:maxCount 1 ; sh:datatype syn:snomed:SNOMED-CT ; sh:minLength 1 ],
+        [ sh:path syn:diagnosis8 ; sh:maxCount 1 ; sh:datatype syn:snomed:SNOMED-CT ; sh:minLength 1 ],
+        [ sh:path syn:currentIllnessDate ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:dateTime ],
+        [ sh:path syn:serviceDate ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:dateTime ],
+        [ sh:path syn:isAssociatedWith ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:nodeKind sh:IRI ;
+          sh:pattern "^https://knacc[.]umbc[.]edu/dae-young/kim/ontologies/synthea#patient_[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" ],
+        [ sh:path syn:isFiledBy ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:nodeKind sh:IRI ;
+          sh:pattern "^https://knacc[.]umbc[.]edu/dae-young/kim/ontologies/synthea#provider_[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" ] .
+
+shape:ClaimTransactionShape a sh:NodeShape ;
+    sh:targetClass syn:ClaimTransaction ;
+    sh:nodeKind sh:IRI ;
+    sh:property
+        shape:idProperty,
+        [ sh:path syn:claimId ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype syn:urn:uuid ;
+          sh:pattern "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" ],
+        [ sh:path syn:chargeId ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype syn:urn:uuid ; sh:pattern "^[0-9]+$" ],
+        shape:patientIdProperty,
+        [ sh:path syn:type ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype rdf:PlainLiteral ;
+          sh:in ( "CHARGE"^^rdf:PlainLiteral "PAYMENT"^^rdf:PlainLiteral "ADJUSTMENT"^^rdf:PlainLiteral "TRANSFERIN"^^rdf:PlainLiteral "TRANSFEROUT"^^rdf:PlainLiteral ) ],
+        [ sh:path syn:placeOfService ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype syn:urn:uuid ;
+          sh:pattern "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" ],
+        shape:procedureCodeProperty,
+        shape:providerIdProperty,
+        [ sh:path syn:isTransactionFor ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:nodeKind sh:IRI ;
+          sh:pattern "^https://knacc[.]umbc[.]edu/dae-young/kim/ontologies/synthea#claim_[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" ],
+        [ sh:path syn:isAssociatedWith ;
+          sh:maxCount 2 ;
+          sh:qualifiedValueShape [ sh:nodeKind sh:IRI ;
+          sh:pattern "^https://knacc[.]umbc[.]edu/dae-young/kim/ontologies/synthea#patient_[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" ] ;
+          sh:qualifiedMinCount 1 ],
+        [ sh:path syn:isAssociatedWith ;
+          sh:maxCount 2 ;
+          sh:qualifiedValueShape [ sh:nodeKind sh:IRI ;
+          sh:pattern "^https://knacc[.]umbc[.]edu/dae-young/kim/ontologies/synthea#provider_[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" ] ;
+          sh:qualifiedMinCount 1 ],
+        [ sh:path syn:hasPlaceOfService ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:nodeKind sh:IRI ;
+          sh:pattern "^https://knacc[.]umbc[.]edu/dae-young/kim/ontologies/synthea#organization_[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" ] .
+
+shape:ConditionShape a sh:NodeShape ;
+    sh:targetClass syn:Condition ;
+    sh:nodeKind sh:IRI ;
+    # Match syn:code datatype to syn:system without assuming SNOMED-CT for all systems.
+    sh:or (
+        [ sh:property [ sh:path syn:system ; sh:pattern "^SNOMED-CT$" ; sh:flags "i" ],
+                      [ sh:path syn:code ; sh:datatype syn:snomed:SNOMED-CT ] ]
+        [ sh:property [ sh:path syn:system ; sh:pattern "^RxNorm$" ; sh:flags "i" ],
+                      [ sh:path syn:code ; sh:datatype syn:umls:RxNorm ] ]
+        [ sh:property [ sh:path syn:system ; sh:pattern "^LOINC$" ; sh:flags "i" ],
+                      [ sh:path syn:code ; sh:datatype syn:loinc:LOINC ] ]
+        [ sh:property [ sh:path syn:system ; sh:pattern "^(HL7:)?CVX$" ; sh:flags "i" ],
+                      [ sh:path syn:code ; sh:datatype syn:hl7:CVX ] ]
+        [ sh:property [ sh:path syn:system ; sh:not [ sh:pattern "^(SNOMED-CT|RxNorm|LOINC|(HL7:)?CVX)$" ; sh:flags "i" ] ],
+                      [ sh:path syn:code ; sh:datatype rdf:PlainLiteral ] ]
+    ) ;
+    sh:property
+        shape:startDateProperty,
+        shape:patientIdProperty,
+        shape:encounterIdProperty,
+        shape:systemProperty,
+        shape:codeMultiSystemProperty,
+        shape:descriptionProperty,
+        shape:isAboutProperty,
+        shape:isDiagnosedDuringProperty .
+
+shape:DeviceShape a sh:NodeShape ;
+    sh:targetClass syn:Device ;
+    sh:nodeKind sh:IRI ;
+    sh:property
+        shape:startDateTimeProperty,
+        shape:patientIdProperty,
+        shape:encounterIdProperty,
+        shape:codeSnomedProperty,
+        shape:descriptionProperty,
+        [ sh:path syn:udi ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype syn:fda:UDI ;
+          sh:pattern "\\S" ;
+          sh:not [ sh:pattern "^nan$" ;
+          sh:flags "i" ] ],
+        [ sh:path syn:hasMeasured ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:nodeKind sh:IRI ;
+          sh:pattern "^https://knacc[.]umbc[.]edu/dae-young/kim/ontologies/synthea#patient_[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" ],
+        shape:isOrderedDuringProperty .
+
+shape:EncounterShape a sh:NodeShape ;
+    sh:targetClass syn:Encounter ;
+    sh:nodeKind sh:IRI ;
+    sh:property
+        shape:idProperty,
+        shape:startDateTimeProperty,
+        shape:patientIdProperty,
+        shape:organizationIdProperty,
+        shape:providerIdProperty,
+        shape:payerIdProperty,
+        [ sh:path syn:encounterClass ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype rdf:PlainLiteral ;
+          sh:pattern "\\S" ;
+          sh:not [ sh:pattern "^nan$" ;
+          sh:flags "i" ] ],
+        shape:codeSnomedProperty,
+        shape:descriptionProperty,
+        [ sh:path syn:baseEncounterCost ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype xsd:float ;
+          sh:minInclusive 0 ;
+          sh:pattern "^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$" ],
+        [ sh:path syn:totalClaimCost ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype xsd:float ;
+          sh:minInclusive 0 ;
+          sh:pattern "^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$" ],
+        shape:payerCoverageProperty,
+        [ sh:path syn:hasPatient ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:nodeKind sh:IRI ;
+          sh:pattern "^https://knacc[.]umbc[.]edu/dae-young/kim/ontologies/synthea#patient_[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" ],
+        [ sh:path syn:isPerformedAt ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:nodeKind sh:IRI ;
+          sh:pattern "^https://knacc[.]umbc[.]edu/dae-young/kim/ontologies/synthea#organization_[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" ],
+        [ sh:path syn:isPerformedBy ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:nodeKind sh:IRI ;
+          sh:pattern "^https://knacc[.]umbc[.]edu/dae-young/kim/ontologies/synthea#provider_[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" ],
+        shape:isCoveredByProperty,
+        shape:reasonCodeProperty,
+        shape:reasonDescriptionProperty .
+
+shape:ImagingStudyShape a sh:NodeShape ;
+    sh:targetClass syn:ImagingStudy ;
+    sh:nodeKind sh:IRI ;
+    sh:property
+        shape:idProperty,
+        shape:dateTimeProperty,
+        shape:patientIdProperty,
+        shape:encounterIdProperty,
+        [ sh:path syn:seriesUid ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype syn:dicom:UID ;
+          sh:pattern "\\S" ;
+          sh:not [ sh:pattern "^nan$" ;
+          sh:flags "i" ] ],
+        [ sh:path syn:bodySiteCode ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype syn:snomed:SNOMED-CT ;
+          sh:pattern "\\S" ;
+          sh:not [ sh:pattern "^nan$" ;
+          sh:flags "i" ] ],
+        [ sh:path syn:bodySiteDescription ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype rdf:PlainLiteral ;
+          sh:pattern "\\S" ;
+          sh:not [ sh:pattern "^nan$" ;
+          sh:flags "i" ] ],
+        [ sh:path syn:modalityCode ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype syn:dicom:DICOM-DCM ;
+          sh:pattern "\\S" ;
+          sh:not [ sh:pattern "^nan$" ;
+          sh:flags "i" ] ],
+        [ sh:path syn:modalityDescription ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype rdf:PlainLiteral ;
+          sh:pattern "\\S" ;
+          sh:not [ sh:pattern "^nan$" ;
+          sh:flags "i" ] ],
+        [ sh:path syn:instanceUid ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype syn:dicom:UID ;
+          sh:pattern "\\S" ;
+          sh:not [ sh:pattern "^nan$" ;
+          sh:flags "i" ] ],
+        [ sh:path syn:sopCode ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype syn:dicom:DICOM-SOP ;
+          sh:pattern "\\S" ;
+          sh:not [ sh:pattern "^nan$" ;
+          sh:flags "i" ] ],
+        [ sh:path syn:sopDescription ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype rdf:PlainLiteral ;
+          sh:pattern "\\S" ;
+          sh:not [ sh:pattern "^nan$" ;
+          sh:flags "i" ] ],
+        shape:procedureCodeProperty,
+        shape:isAboutProperty,
+        shape:isOrderedDuringProperty .
+
+shape:ImmunizationShape a sh:NodeShape ;
+    sh:targetClass syn:Immunization ;
+    sh:nodeKind sh:IRI ;
+    sh:property
+        shape:dateTimeProperty,
+        shape:patientIdProperty,
+        shape:encounterIdProperty,
+        [ sh:path syn:code ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype syn:hl7:CVX ;
+          sh:pattern "\\S" ;
+          sh:not [ sh:pattern "^nan$" ;
+          sh:flags "i" ] ],
+        shape:descriptionProperty,
+        [ sh:path syn:cost ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype xsd:float ;
+          sh:minInclusive 0 ;
+          sh:pattern "^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$" ],
+        shape:isPrescribedForProperty,
+        shape:isPrescribedDuringProperty .
+
+shape:MedicationShape a sh:NodeShape ;
+    sh:targetClass syn:Medication ;
+    sh:nodeKind sh:IRI ;
+    sh:property
+        shape:startDateTimeProperty,
+        shape:patientIdProperty,
+        shape:payerIdProperty,
+        shape:encounterIdProperty,
+        [ sh:path syn:code ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype syn:umls:RxNorm ;
+          sh:pattern "\\S" ;
+          sh:not [ sh:pattern "^nan$" ;
+          sh:flags "i" ] ],
+        shape:descriptionProperty,
+        shape:baseCostProperty,
+        shape:payerCoverageProperty,
+        [ sh:path syn:dispense ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype xsd:float ;
+          sh:minInclusive 0 ;
+          sh:pattern "^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$" ],
+        [ sh:path syn:totalCost ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype xsd:float ;
+          sh:minInclusive 0 ;
+          sh:pattern "^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$" ],
+        shape:isPrescribedForProperty,
+        shape:isPrescribedDuringProperty,
+        shape:isCoveredByProperty .
+
+shape:ObservationShape a sh:NodeShape ;
+    sh:targetClass syn:Observation ;
+    sh:nodeKind sh:IRI ;
+    # CSVExporter writes yearly quality-of-life observations without an encounter.
+    sh:or (
+        [ sh:property [ sh:path syn:encounterId ; sh:minCount 1 ],
+                      [ sh:path syn:isOrderedDuring ; sh:minCount 1 ] ]
+        [ sh:property [ sh:path syn:code ; sh:pattern "^(QALY|DALY|QOLS)$" ],
+                      [ sh:path syn:encounterId ; sh:maxCount 0 ],
+                      [ sh:path syn:isOrderedDuring ; sh:maxCount 0 ] ]
+    ) ;
+    sh:or (
+        [ sh:property [ sh:path syn:type ; sh:hasValue "text"^^rdf:PlainLiteral ] ]
+        [ sh:property [ sh:path syn:value ; sh:pattern "^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$" ] ]
+    ) ;
+    sh:property
+        shape:dateTimeProperty,
+        shape:patientIdProperty,
+        [ sh:path syn:code ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype syn:loinc:LOINC ;
+          sh:pattern "\\S" ;
+          sh:not [ sh:pattern "^nan$" ;
+          sh:flags "i" ] ],
+        shape:descriptionProperty,
+        [ sh:path syn:value ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype rdf:PlainLiteral ;
+          sh:pattern "\\S" ;
+          sh:not [ sh:pattern "^nan$" ;
+          sh:flags "i" ] ],
+        [ sh:path syn:type ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype rdf:PlainLiteral ;
+          sh:in ( "numeric"^^rdf:PlainLiteral "text"^^rdf:PlainLiteral ) ],
+        shape:isAboutProperty,
+        [ sh:path syn:encounterId ;
+          sh:maxCount 1 ;
+          sh:datatype syn:urn:uuid ;
+          sh:pattern "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" ],
+        [ sh:path syn:isOrderedDuring ;
+          sh:maxCount 1 ;
+          sh:nodeKind sh:IRI ;
+          sh:pattern "^https://knacc[.]umbc[.]edu/dae-young/kim/ontologies/synthea#encounter_[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" ] .
+
+shape:OrganizationShape a sh:NodeShape ;
+    sh:targetClass syn:Organization ;
+    sh:nodeKind sh:IRI ;
+    sh:property
+        shape:idProperty,
+        shape:nameProperty,
+        shape:addressProperty,
+        shape:cityProperty,
+        shape:revenueProperty,
+        [ sh:path syn:utilization ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:int ; sh:minInclusive 0 ] .
+
+shape:PatientShape a sh:NodeShape ;
+    sh:targetClass syn:Patient ;
+    sh:nodeKind sh:IRI ;
+    sh:property
+        shape:idProperty,
+        [ sh:path syn:birthdate ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:dateTime ],
+        [ sh:path syn:ssn ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype rdf:PlainLiteral ;
+          sh:pattern "\\S" ;
+          sh:not [ sh:pattern "^nan$" ;
+          sh:flags "i" ] ],
+        [ sh:path syn:first ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype rdf:PlainLiteral ;
+          sh:pattern "\\S" ;
+          sh:not [ sh:pattern "^nan$" ;
+          sh:flags "i" ] ],
+        [ sh:path syn:last ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype rdf:PlainLiteral ;
+          sh:pattern "\\S" ;
+          sh:not [ sh:pattern "^nan$" ;
+          sh:flags "i" ] ],
+        [ sh:path syn:race ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype rdf:PlainLiteral ;
+          sh:pattern "\\S" ;
+          sh:not [ sh:pattern "^nan$" ;
+          sh:flags "i" ] ],
+        [ sh:path syn:ethnicity ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype rdf:PlainLiteral ;
+          sh:pattern "\\S" ;
+          sh:not [ sh:pattern "^nan$" ;
+          sh:flags "i" ] ],
+        shape:genderProperty,
+        [ sh:path syn:birthplace ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype rdf:PlainLiteral ;
+          sh:pattern "\\S" ;
+          sh:not [ sh:pattern "^nan$" ;
+          sh:flags "i" ] ],
+        shape:addressProperty,
+        shape:cityProperty,
+        [ sh:path syn:state ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype rdf:PlainLiteral ;
+          sh:pattern "\\S" ;
+          sh:not [ sh:pattern "^nan$" ;
+          sh:flags "i" ] ],
+        [ sh:path syn:healthcareExpense ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype rdf:PlainLiteral ;
+          sh:pattern "^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$" ],
+        [ sh:path syn:healthcareCoverage ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype rdf:PlainLiteral ;
+          sh:pattern "^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$" ],
+        [ sh:path syn:income ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:int ] .
+
+shape:PayerShape a sh:NodeShape ;
+    sh:targetClass syn:Payer ;
+    sh:nodeKind sh:IRI ;
+    sh:property
+        shape:idProperty,
+        shape:nameProperty,
+        [ sh:path syn:amountCovered ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype xsd:float ;
+          sh:minInclusive 0 ;
+          sh:pattern "^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$" ],
+        [ sh:path syn:amountUncovered ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype xsd:float ;
+          sh:minInclusive 0 ;
+          sh:pattern "^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$" ],
+        shape:revenueProperty,
+        [ sh:path syn:coveredEncounters ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:int ; sh:minInclusive 0 ],
+        [ sh:path syn:uncoveredEncounters ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:int ; sh:minInclusive 0 ],
+        [ sh:path syn:coveredMedications ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:int ; sh:minInclusive 0 ],
+        [ sh:path syn:uncoveredMedications ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:int ; sh:minInclusive 0 ],
+        [ sh:path syn:coveredProcedures ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:int ; sh:minInclusive 0 ],
+        [ sh:path syn:uncoveredProcedures ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:int ; sh:minInclusive 0 ],
+        [ sh:path syn:coveredImmunizations ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:int ; sh:minInclusive 0 ],
+        [ sh:path syn:uncoveredImmunizations ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:int ; sh:minInclusive 0 ],
+        [ sh:path syn:uniqueCustomers ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:int ; sh:minInclusive 0 ],
+        [ sh:path syn:qolsAvg ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype xsd:float ;
+          sh:pattern "^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$" ],
+        [ sh:path syn:memberMonths ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:int ; sh:minInclusive 0 ] .
+
+shape:PayerTransitionShape a sh:NodeShape ;
+    sh:targetClass syn:PayerTransition ;
+    sh:nodeKind sh:IRI ;
+    sh:property
+        shape:patientIdProperty,
+        [ sh:path syn:startYear ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:dateTime ; sh:lessThanOrEquals syn:endYear ],
+        [ sh:path syn:endYear ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:dateTime ],
+        shape:payerIdProperty,
+        [ sh:path syn:hasPatientRecord ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:nodeKind sh:IRI ;
+          sh:pattern "^https://knacc[.]umbc[.]edu/dae-young/kim/ontologies/synthea#patient_[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" ],
+        [ sh:path syn:hasPayerRecord ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:nodeKind sh:IRI ;
+          sh:pattern "^https://knacc[.]umbc[.]edu/dae-young/kim/ontologies/synthea#payer_[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" ] .
+
+shape:ProcedureShape a sh:NodeShape ;
+    sh:targetClass syn:Procedure ;
+    sh:nodeKind sh:IRI ;
+    # Match syn:code datatype to syn:system without assuming SNOMED-CT for all systems.
+    sh:or (
+        [ sh:property [ sh:path syn:system ; sh:pattern "^SNOMED-CT$" ; sh:flags "i" ],
+                      [ sh:path syn:code ; sh:datatype syn:snomed:SNOMED-CT ] ]
+        [ sh:property [ sh:path syn:system ; sh:pattern "^RxNorm$" ; sh:flags "i" ],
+                      [ sh:path syn:code ; sh:datatype syn:umls:RxNorm ] ]
+        [ sh:property [ sh:path syn:system ; sh:pattern "^LOINC$" ; sh:flags "i" ],
+                      [ sh:path syn:code ; sh:datatype syn:loinc:LOINC ] ]
+        [ sh:property [ sh:path syn:system ; sh:pattern "^(HL7:)?CVX$" ; sh:flags "i" ],
+                      [ sh:path syn:code ; sh:datatype syn:hl7:CVX ] ]
+        [ sh:property [ sh:path syn:system ; sh:not [ sh:pattern "^(SNOMED-CT|RxNorm|LOINC|(HL7:)?CVX)$" ; sh:flags "i" ] ],
+                      [ sh:path syn:code ; sh:datatype rdf:PlainLiteral ] ]
+    ) ;
+    sh:property
+        shape:startDateTimeProperty,
+        shape:patientIdProperty,
+        shape:encounterIdProperty,
+        shape:systemProperty,
+        shape:codeMultiSystemProperty,
+        shape:descriptionProperty,
+        shape:baseCostProperty,
+        shape:isOrderedForProperty,
+        shape:isOrderedDuringProperty .
+
+shape:ProviderShape a sh:NodeShape ;
+    sh:targetClass syn:Provider ;
+    sh:nodeKind sh:IRI ;
+    # Modern Synthea providers export ENCOUNTERS and PROCEDURES; legacy exports use UTILIZATION.
+    sh:or (
+        [ sh:property [ sh:path syn:encounters ; sh:minCount 1 ],
+                      [ sh:path syn:procedures ; sh:minCount 1 ] ]
+        [ sh:property [ sh:path syn:utilization ; sh:minCount 1 ] ]
+    ) ;
+    sh:property
+        shape:idProperty,
+        shape:organizationIdProperty,
+        shape:nameProperty,
+        shape:genderProperty,
+        [ sh:path syn:speciality ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:datatype rdf:PlainLiteral ;
+          sh:pattern "\\S" ;
+          sh:not [ sh:pattern "^nan$" ;
+          sh:flags "i" ] ],
+        shape:addressProperty,
+        shape:cityProperty,
+        [ sh:path syn:isAffiliatedWith ;
+          sh:minCount 1 ;
+          sh:maxCount 1 ;
+          sh:nodeKind sh:IRI ;
+          sh:pattern "^https://knacc[.]umbc[.]edu/dae-young/kim/ontologies/synthea#organization_[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" ],
+        [ sh:path syn:encounters ; sh:maxCount 1 ; sh:datatype xsd:int ; sh:minInclusive 0 ],
+        [ sh:path syn:procedures ; sh:maxCount 1 ; sh:datatype xsd:int ; sh:minInclusive 0 ],
+        [ sh:path syn:utilization ; sh:maxCount 1 ; sh:datatype xsd:int ; sh:minInclusive 0 ] .
+
+shape:SupplyShape a sh:NodeShape ;
+    sh:targetClass syn:Supply ;
+    sh:nodeKind sh:IRI ;
+    sh:property
+        [ sh:path syn:date ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:dateTime ],
+        shape:patientIdProperty,
+        shape:encounterIdProperty,
+        shape:codeSnomedProperty,
+        shape:descriptionProperty,
+        [ sh:path syn:quantity ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:int ; sh:minInclusive 1 ],
+        shape:isOrderedForProperty,
+        shape:isOrderedDuringProperty .
+
