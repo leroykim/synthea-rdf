@@ -12,15 +12,11 @@ from rdflib.namespace import RDF, XSD
 from abstract.literal import (
     dateLiteral,
     dateTimeLiteral,
-    dicomDcmLiteral,
-    dicomSopLiteral,
     floatLiteral,
-    hl7CvxLiteral,
     integerLiteral,
     loincLiteral,
     plainLiteral,
     snomedCtLiteral,
-    umlsRxnormLiteral,
     urnUuidLiteral,
 )
 from abstract.namespace import SYN
@@ -32,14 +28,10 @@ from abstract.uri import (
     immunizationUri,
     medicationUri,
     observationUri,
-    patientUri,
-    providerUri,
 )
 from synthea_rdf.csv_utils import (
     is_missing,
     normalize_code,
-    normalize_float,
-    normalize_integer,
     normalize_string,
     read_synthea_csv,
 )
@@ -52,8 +44,6 @@ from synthea_rdf.resource import (
     Immunization,
     Medication,
     Observation,
-    Patient,
-    Provider,
 )
 
 MODEL_PATH = Path("./synthea_ontology/synthea_ontology.ttl")
@@ -120,7 +110,7 @@ def test_literal_builders_reject_missing_values():
             dateTimeLiteral(bad)
 
     # Valid zero and false values are preserved
-    assert integerLiteral(0) == Literal("0", datatype=XSD.int)
+    assert integerLiteral(0) == Literal("0", datatype=XSD.integer)
     assert floatLiteral(0.0) == Literal("0.0", datatype=XSD.float)
     assert plainLiteral("0") == Literal("0", datatype=RDF.PlainLiteral)
     assert plainLiteral(False) == Literal("False", datatype=RDF.PlainLiteral)
@@ -224,10 +214,10 @@ def test_careplan_and_encounter_omit_missing_reason_fields():
     enc = encounterUri(ENCOUNTER_UUID)
     assert graph.value(enc, SYN.reasonCode) is None
     assert graph.value(enc, SYN.reasonDescription) is None
-    # Valid 0.0 costs preserved
-    assert graph.value(enc, SYN.baseEncounterCost) == Literal("0.0", datatype=XSD.float)
-    assert graph.value(enc, SYN.totalClaimCost) == Literal("0.0", datatype=XSD.float)
-    assert graph.value(enc, SYN.payerCoverage) == Literal("0.0", datatype=XSD.float)
+    # Valid 0.0 costs preserved as exact xsd:decimal
+    assert graph.value(enc, SYN.baseEncounterCost) == Literal("0.0", datatype=XSD.decimal)
+    assert graph.value(enc, SYN.totalClaimCost) == Literal("0.0", datatype=XSD.decimal)
+    assert graph.value(enc, SYN.payerCoverage) == Literal("0.0", datatype=XSD.decimal)
 
     conforms, _, report = _validate_shacl(graph)
     assert conforms, report
@@ -350,9 +340,9 @@ def test_medical_code_lexical_preservation_via_csv_parsing(tmp_path):
     obs_df = read_synthea_csv(obs_csv)
     img_df = read_synthea_csv(img_csv)
 
-    # Verify genuinely numeric columns remain numeric
-    assert pd.api.types.is_numeric_dtype(meds_df["BASE_COST"])
-    assert pd.api.types.is_numeric_dtype(imm_df["BASE_COST"])
+    # Verify monetary columns are preserved as strings during CSV load to avoid float64 precision loss
+    assert pd.api.types.is_string_dtype(meds_df["BASE_COST"])
+    assert pd.api.types.is_string_dtype(imm_df["BASE_COST"])
 
     Claim(claims_df).convert(graph)
     Medication(meds_df).convert(graph)
@@ -445,12 +435,12 @@ def test_chunked_and_non_chunked_conversion_produce_identical_rdf(tmp_path):
     out_single = tmp_path / "out_single"
     out_chunked = tmp_path / "out_chunked"
 
-    GraphBuilder(csv_dir=csv_dir, model_path=MODEL_PATH, destination_dir=out_single).build(
-        chunk_size=500000
-    )
-    GraphBuilder(csv_dir=csv_dir, model_path=MODEL_PATH, destination_dir=out_chunked).build(
-        chunk_size=2
-    )
+    GraphBuilder(
+        csv_dir=str(csv_dir), model_path=str(MODEL_PATH), destination_dir=out_single
+    ).build(chunk_size=500000)
+    GraphBuilder(
+        csv_dir=str(csv_dir), model_path=str(MODEL_PATH), destination_dir=out_chunked
+    ).build(chunk_size=2)
 
     g_single = Graph()
     g_single.parse(out_single / "claim.ttl", format="turtle")

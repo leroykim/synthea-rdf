@@ -224,13 +224,13 @@ def test_provider_encounters_and_procedures_including_zero():
     Provider(df).convert(graph)
 
     p0 = providerUri(PROVIDER_UUID)
-    assert graph.value(p0, SYN.encounters) == Literal("0", datatype=XSD.int)
-    assert graph.value(p0, SYN.procedures) == Literal("0", datatype=XSD.int)
+    assert graph.value(p0, SYN.encounters) == Literal("0", datatype=XSD.integer)
+    assert graph.value(p0, SYN.procedures) == Literal("0", datatype=XSD.integer)
     assert graph.value(p0, SYN.utilization) is None
 
     p1 = providerUri("55555555-5555-5555-5555-555555555555")
-    assert graph.value(p1, SYN.encounters) == Literal("308", datatype=XSD.int)
-    assert graph.value(p1, SYN.procedures) == Literal("12", datatype=XSD.int)
+    assert graph.value(p1, SYN.encounters) == Literal("308", datatype=XSD.integer)
+    assert graph.value(p1, SYN.procedures) == Literal("12", datatype=XSD.integer)
     assert graph.value(p1, SYN.utilization) is None
 
     conforms, _, report_text = _validate_shacl(graph)
@@ -256,7 +256,7 @@ def test_provider_legacy_utilization_backward_compatibility():
     Provider(df).convert(graph)
 
     p = providerUri(PROVIDER_UUID)
-    assert graph.value(p, SYN.utilization) == Literal("42", datatype=XSD.int)
+    assert graph.value(p, SYN.utilization) == Literal("42", datatype=XSD.integer)
     assert graph.value(p, SYN.encounters) is None
     assert graph.value(p, SYN.procedures) is None
 

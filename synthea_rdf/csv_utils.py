@@ -1,15 +1,15 @@
 """Centralized CSV loading and missing-value handling utilities for Synthea CSV-to-RDF conversion."""
 
+from decimal import Decimal
 from pathlib import Path
 import warnings
 import numpy as np
 import pandas as pd
 
 
-# Explicit string dtypes for medical codes, code systems, identifiers, and text columns
-# that must never be coerced to numeric types by pandas during CSV ingestion.
-# Genuinely numeric columns (costs, quantities, counts, revenue, income, etc.) are
-# intentionally omitted so pandas preserves their numeric types.
+# Explicit string dtypes for medical codes, code systems, identifiers, text columns,
+# and exact decimal/monetary/count columns so pandas never introduces binary
+# floating-point precision loss or nullable-int float coercion during CSV ingestion.
 SYNTHEA_CSV_DTYPES: dict[str, dict[str, type]] = {
     "allergies.csv": {
         "PATIENT": str,
@@ -77,6 +77,9 @@ SYNTHEA_CSV_DTYPES: dict[str, dict[str, type]] = {
         "ENCOUNTERCLASS": str,
         "CODE": str,
         "DESCRIPTION": str,
+        "BASE_ENCOUNTER_COST": str,
+        "TOTAL_CLAIM_COST": str,
+        "PAYER_COVERAGE": str,
         "REASONCODE": str,
         "REASONDESCRIPTION": str,
     },
@@ -99,6 +102,7 @@ SYNTHEA_CSV_DTYPES: dict[str, dict[str, type]] = {
         "ENCOUNTER": str,
         "CODE": str,
         "DESCRIPTION": str,
+        "BASE_COST": str,
     },
     "medications.csv": {
         "PATIENT": str,
@@ -106,6 +110,10 @@ SYNTHEA_CSV_DTYPES: dict[str, dict[str, type]] = {
         "ENCOUNTER": str,
         "CODE": str,
         "DESCRIPTION": str,
+        "BASE_COST": str,
+        "PAYER_COVERAGE": str,
+        "DISPENSES": str,
+        "TOTALCOST": str,
         "REASONCODE": str,
         "REASONDESCRIPTION": str,
     },
@@ -123,6 +131,8 @@ SYNTHEA_CSV_DTYPES: dict[str, dict[str, type]] = {
         "ADDRESS": str,
         "CITY": str,
         "ZIP": str,
+        "REVENUE": str,
+        "UTILIZATION": str,
         "NPI": str,
     },
     "patients.csv": {
@@ -139,6 +149,9 @@ SYNTHEA_CSV_DTYPES: dict[str, dict[str, type]] = {
         "STATE": str,
         "FIPS": str,
         "ZIP": str,
+        "HEALTHCARE_EXPENSES": str,
+        "HEALTHCARE_COVERAGE": str,
+        "INCOME": str,
     },
     "payer_transitions.csv": {
         "PATIENT": str,
@@ -150,6 +163,20 @@ SYNTHEA_CSV_DTYPES: dict[str, dict[str, type]] = {
         "Id": str,
         "NAME": str,
         "ZIP": str,
+        "AMOUNT_COVERED": str,
+        "AMOUNT_UNCOVERED": str,
+        "REVENUE": str,
+        "COVERED_ENCOUNTERS": str,
+        "UNCOVERED_ENCOUNTERS": str,
+        "COVERED_MEDICATIONS": str,
+        "UNCOVERED_MEDICATIONS": str,
+        "COVERED_PROCEDURES": str,
+        "UNCOVERED_PROCEDURES": str,
+        "COVERED_IMMUNIZATIONS": str,
+        "UNCOVERED_IMMUNIZATIONS": str,
+        "UNIQUE_CUSTOMERS": str,
+        "QOLS_AVG": str,
+        "MEMBER_MONTHS": str,
     },
     "procedures.csv": {
         "PATIENT": str,
@@ -157,6 +184,7 @@ SYNTHEA_CSV_DTYPES: dict[str, dict[str, type]] = {
         "SYSTEM": str,
         "CODE": str,
         "DESCRIPTION": str,
+        "BASE_COST": str,
         "REASONCODE": str,
         "REASONDESCRIPTION": str,
     },
@@ -169,6 +197,8 @@ SYNTHEA_CSV_DTYPES: dict[str, dict[str, type]] = {
         "ADDRESS": str,
         "CITY": str,
         "ZIP": str,
+        "ENCOUNTERS": str,
+        "PROCEDURES": str,
         "NPI": str,
     },
     "supplies.csv": {
@@ -176,6 +206,7 @@ SYNTHEA_CSV_DTYPES: dict[str, dict[str, type]] = {
         "ENCOUNTER": str,
         "CODE": str,
         "DESCRIPTION": str,
+        "QUANTITY": str,
     },
 }
 
@@ -283,6 +314,35 @@ def normalize_integer(value) -> str | None:
         if value.is_integer():
             return str(int(value))
         return str(value)
+    text = str(value).strip()
+    if not text or text.lower() in _MISSING_STRING_ARTIFACTS:
+        return None
+    return text
+
+
+def normalize_decimal(value) -> str | None:
+    """Return an exact decimal string representation, or None if missing or boolean.
+
+    Preserves string lexical representations verbatim (without passing through
+    binary float) so ``decimalLiteral`` can parse exact CSV values.
+    """
+    if is_missing(value):
+        return None
+    if isinstance(value, (bool, np.bool_)):
+        return None
+    if isinstance(value, str):
+        stripped = value.strip()
+        if not stripped or stripped.lower() in _MISSING_STRING_ARTIFACTS:
+            return None
+        return stripped
+    if isinstance(value, Decimal):
+        if value.is_nan():
+            return None
+        return str(value)
+    if isinstance(value, (int, np.integer)):
+        return str(int(value))
+    if isinstance(value, (float, np.floating)):
+        return str(float(value))
     text = str(value).strip()
     if not text or text.lower() in _MISSING_STRING_ARTIFACTS:
         return None

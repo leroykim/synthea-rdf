@@ -6,11 +6,11 @@ from abstract.namespace import SYN
 from abstract.literal import (
     dateLiteral,
     dateTimeLiteral,
+    decimalLiteral,
     dicomUidLiteral,
     dicomDcmLiteral,
     dicomSopLiteral,
     fdaUdiLiteral,
-    floatLiteral,
     hl7CvxLiteral,
     integerLiteral,
     loincLiteral,
@@ -44,7 +44,7 @@ from .csv_utils import (
     add_required_literal,
     get_required_id,
     normalize_code,
-    normalize_float,
+    normalize_decimal,
     normalize_integer,
     normalize_string,
 )
@@ -61,14 +61,6 @@ Issue:
         - syn:date
         - syn:dateTime
 """
-
-
-def _normalize_date_prefix(value):
-    """Return the leading YYYY-MM-DD date slice from a date/datetime string, or None."""
-    text = normalize_string(value)
-    if text is None:
-        return None
-    return text[:10]
 
 
 def _code_literal_for_system(code_str, system_str):
@@ -372,20 +364,22 @@ class Claim(Resource):
                     claim,
                     SYN.departmentId,
                     row["DEPARTMENTID"],
-                    urnUuidLiteral,
+                    integerLiteral,
                     resource_name="Claim",
                     field_name="DEPARTMENTID",
                     row_index=index,
+                    normalizer=normalize_integer,
                 )
                 add_required_literal(
                     graph,
                     claim,
                     SYN.patientDepartmentId,
                     row["PATIENTDEPARTMENTID"],
-                    urnUuidLiteral,
+                    integerLiteral,
                     resource_name="Claim",
                     field_name="PATIENTDEPARTMENTID",
                     row_index=index,
+                    normalizer=normalize_integer,
                 )
                 for csv_col, predicate in diagnosis_fields:
                     if csv_col in columns:
@@ -494,10 +488,11 @@ class ClaimTransaction(Resource):
                     claimtransaction,
                     SYN.chargeId,
                     row["CHARGEID"],
-                    urnUuidLiteral,
+                    integerLiteral,
                     resource_name="ClaimTransaction",
                     field_name="CHARGEID",
                     row_index=index,
+                    normalizer=normalize_integer,
                 )
                 if patient_id is not None:
                     graph.add(
@@ -866,33 +861,33 @@ class Encounter(Resource):
                     encounter,
                     SYN.baseEncounterCost,
                     row["BASE_ENCOUNTER_COST"],
-                    floatLiteral,
+                    decimalLiteral,
                     resource_name="Encounter",
                     field_name="BASE_ENCOUNTER_COST",
                     row_index=index,
-                    normalizer=normalize_float,
+                    normalizer=normalize_decimal,
                 )
                 add_required_literal(
                     graph,
                     encounter,
                     SYN.totalClaimCost,
                     row["TOTAL_CLAIM_COST"],
-                    floatLiteral,
+                    decimalLiteral,
                     resource_name="Encounter",
                     field_name="TOTAL_CLAIM_COST",
                     row_index=index,
-                    normalizer=normalize_float,
+                    normalizer=normalize_decimal,
                 )
                 add_required_literal(
                     graph,
                     encounter,
                     SYN.payerCoverage,
                     row["PAYER_COVERAGE"],
-                    floatLiteral,
+                    decimalLiteral,
                     resource_name="Encounter",
                     field_name="PAYER_COVERAGE",
                     row_index=index,
-                    normalizer=normalize_float,
+                    normalizer=normalize_decimal,
                 )
 
                 # Object Properties
@@ -1177,11 +1172,11 @@ class Immunization(Resource):
                     immunization,
                     SYN.cost,
                     row["BASE_COST"],
-                    floatLiteral,
+                    decimalLiteral,
                     resource_name="Immunization",
                     field_name="BASE_COST",
                     row_index=index,
-                    normalizer=normalize_float,
+                    normalizer=normalize_decimal,
                 )
 
                 # Object Properties
@@ -1279,44 +1274,44 @@ class Medication(Resource):
                     medication,
                     SYN.baseCost,
                     row["BASE_COST"],
-                    floatLiteral,
+                    decimalLiteral,
                     resource_name="Medication",
                     field_name="BASE_COST",
                     row_index=index,
-                    normalizer=normalize_float,
+                    normalizer=normalize_decimal,
                 )
                 add_required_literal(
                     graph,
                     medication,
                     SYN.payerCoverage,
                     row["PAYER_COVERAGE"],
-                    floatLiteral,
+                    decimalLiteral,
                     resource_name="Medication",
                     field_name="PAYER_COVERAGE",
                     row_index=index,
-                    normalizer=normalize_float,
+                    normalizer=normalize_decimal,
                 )
                 add_required_literal(
                     graph,
                     medication,
                     SYN.dispense,
                     row["DISPENSES"],
-                    floatLiteral,
+                    integerLiteral,
                     resource_name="Medication",
                     field_name="DISPENSES",
                     row_index=index,
-                    normalizer=normalize_float,
+                    normalizer=normalize_integer,
                 )
                 add_required_literal(
                     graph,
                     medication,
                     SYN.totalCost,
                     row["TOTALCOST"],
-                    floatLiteral,
+                    decimalLiteral,
                     resource_name="Medication",
                     field_name="TOTALCOST",
                     row_index=index,
-                    normalizer=normalize_float,
+                    normalizer=normalize_decimal,
                 )
 
                 # Object Properties
@@ -1406,15 +1401,20 @@ class Observation(Resource):
                     field_name="DESCRIPTION",
                     row_index=index,
                 )
+                obs_type = normalize_string(row["TYPE"])
+                is_numeric_obs = (
+                    obs_type is not None and obs_type.lower() == "numeric"
+                )
                 add_required_literal(
                     graph,
                     observation,
                     SYN.value,
                     row["VALUE"],
-                    plainLiteral,
+                    decimalLiteral if is_numeric_obs else plainLiteral,
                     resource_name="Observation",
                     field_name="VALUE",
                     row_index=index,
+                    normalizer=normalize_decimal if is_numeric_obs else normalize_string,
                 )
                 add_required_literal(
                     graph,
@@ -1513,11 +1513,11 @@ class Organization(Resource):
                     organization,
                     SYN.revenue,
                     row["REVENUE"],
-                    floatLiteral,
+                    decimalLiteral,
                     resource_name="Organization",
                     field_name="REVENUE",
                     row_index=index,
-                    normalizer=normalize_float,
+                    normalizer=normalize_decimal,
                 )
                 add_required_literal(
                     graph,
@@ -1678,22 +1678,22 @@ class Patient(Resource):
                     patient,
                     SYN.healthcareExpense,
                     row["HEALTHCARE_EXPENSES"],
-                    plainLiteral,
+                    decimalLiteral,
                     resource_name="Patient",
                     field_name="HEALTHCARE_EXPENSES",
                     row_index=index,
-                    normalizer=normalize_float,
+                    normalizer=normalize_decimal,
                 )
                 add_required_literal(
                     graph,
                     patient,
                     SYN.healthcareCoverage,
                     row["HEALTHCARE_COVERAGE"],
-                    plainLiteral,
+                    decimalLiteral,
                     resource_name="Patient",
                     field_name="HEALTHCARE_COVERAGE",
                     row_index=index,
-                    normalizer=normalize_float,
+                    normalizer=normalize_decimal,
                 )
                 add_required_literal(
                     graph,
@@ -1760,33 +1760,33 @@ class Payer(Resource):
                     payer,
                     SYN.amountCovered,
                     row["AMOUNT_COVERED"],
-                    floatLiteral,
+                    decimalLiteral,
                     resource_name="Payer",
                     field_name="AMOUNT_COVERED",
                     row_index=index,
-                    normalizer=normalize_float,
+                    normalizer=normalize_decimal,
                 )
                 add_required_literal(
                     graph,
                     payer,
                     SYN.amountUncovered,
                     row["AMOUNT_UNCOVERED"],
-                    floatLiteral,
+                    decimalLiteral,
                     resource_name="Payer",
                     field_name="AMOUNT_UNCOVERED",
                     row_index=index,
-                    normalizer=normalize_float,
+                    normalizer=normalize_decimal,
                 )
                 add_required_literal(
                     graph,
                     payer,
                     SYN.revenue,
                     row["REVENUE"],
-                    floatLiteral,
+                    decimalLiteral,
                     resource_name="Payer",
                     field_name="REVENUE",
                     row_index=index,
-                    normalizer=normalize_float,
+                    normalizer=normalize_decimal,
                 )
                 add_required_literal(
                     graph,
@@ -1892,11 +1892,11 @@ class Payer(Resource):
                     payer,
                     SYN.qolsAvg,
                     row["QOLS_AVG"],
-                    floatLiteral,
+                    decimalLiteral,
                     resource_name="Payer",
                     field_name="QOLS_AVG",
                     row_index=index,
-                    normalizer=normalize_float,
+                    normalizer=normalize_decimal,
                 )
                 add_required_literal(
                     graph,
@@ -1956,22 +1956,20 @@ class PayerTransition(Resource):
                     payertransition,
                     SYN.startYear,
                     row["START_DATE"],
-                    dateLiteral,
+                    dateTimeLiteral,
                     resource_name="PayerTransition",
                     field_name="START_DATE",
                     row_index=index,
-                    normalizer=_normalize_date_prefix,
                 )
                 add_required_literal(
                     graph,
                     payertransition,
                     SYN.endYear,
                     row["END_DATE"],
-                    dateLiteral,
+                    dateTimeLiteral,
                     resource_name="PayerTransition",
                     field_name="END_DATE",
                     row_index=index,
-                    normalizer=_normalize_date_prefix,
                 )
                 if payer_id is not None:
                     graph.add(
@@ -2093,11 +2091,11 @@ class Procedure(Resource):
                     procedure,
                     SYN.baseCost,
                     row["BASE_COST"],
-                    floatLiteral,
+                    decimalLiteral,
                     resource_name="Procedure",
                     field_name="BASE_COST",
                     row_index=index,
-                    normalizer=normalize_float,
+                    normalizer=normalize_decimal,
                 )
 
                 # Object Properties
@@ -2299,7 +2297,6 @@ class Supply(Resource):
                     resource_name="Supply",
                     field_name="DATE",
                     row_index=index,
-                    normalizer=_normalize_date_prefix,
                 )
                 if patient_id is not None:
                     graph.add((supply, SYN.patientId, urnUuidLiteral(patient_id)))
