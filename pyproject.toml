@@ -40,3 +40,4 @@ testpaths = ["tests"]
 
 [tool.pyrefly]
 python-interpreter-path = ".venv/bin/python"
+replace-imports-with-any = ["alive_progress", "alive_progress.*"]
