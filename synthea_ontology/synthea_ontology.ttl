@@ -407,16 +407,16 @@ syn:allergyDataProperty rdf:type owl:DatatypeProperty ;
 syn:amountCovered rdf:type owl:DatatypeProperty ;
                   rdfs:subPropertyOf syn:payerDataProperty ;
                   rdfs:domain syn:Payer ;
-                  rdfs:range xsd:integer ;
-                  rdfs:comment "The monetary amount paid to Organizations during the entire simulation." .
+                  rdfs:range xsd:decimal ;
+                  rdfs:comment "The exact monetary amount paid to Organizations during the entire simulation." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#amountUncovered
 syn:amountUncovered rdf:type owl:DatatypeProperty ;
                     rdfs:subPropertyOf syn:payerDataProperty ;
                     rdfs:domain syn:Payer ;
-                    rdfs:range xsd:integer ;
-                    rdfs:comment "The monetary amount not paid to Organizations during the entire simulation, and covered out of pocket by patients." .
+                    rdfs:range xsd:decimal ;
+                    rdfs:comment "The exact monetary amount not paid to Organizations during the entire simulation, and covered out of pocket by patients." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#baseCost
@@ -428,14 +428,16 @@ syn:baseCost rdf:type owl:DatatypeProperty ;
                                          syn:Procedure
                                        )
                          ] ;
-             rdfs:range xsd:float .
+             rdfs:range xsd:decimal ;
+             rdfs:comment "The exact monetary base cost of the medication or procedure." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#baseEncounterCost
 syn:baseEncounterCost rdf:type owl:DatatypeProperty ;
                       rdfs:subPropertyOf syn:encounterDataProperty ;
                       rdfs:domain syn:Encounter ;
-                      rdfs:range xsd:float .
+                      rdfs:range xsd:decimal ;
+                      rdfs:comment "The exact monetary base cost of the encounter." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#birthdate
@@ -476,7 +478,8 @@ syn:carePlanDataProperty rdf:type owl:DatatypeProperty ;
 syn:chargeId rdf:type owl:DatatypeProperty ;
              rdfs:subPropertyOf syn:claimTransactionDataProperty ;
              rdfs:domain syn:ClaimTransaction ;
-             rdfs:range syn:urn:uuid .
+             rdfs:range xsd:integer ;
+             rdfs:comment "Numeric charge line identifier exported as an integer in Synthea claims_transactions.csv." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#city
@@ -561,7 +564,8 @@ syn:conditionDataProperty rdf:type owl:DatatypeProperty ;
 syn:cost rdf:type owl:DatatypeProperty ;
          rdfs:subPropertyOf syn:immunizationDataProperty ;
          rdfs:domain syn:Immunization ;
-         rdfs:range xsd:float .
+         rdfs:range xsd:decimal ;
+         rdfs:comment "The exact monetary base cost of the immunization." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#coveredEncounters
@@ -600,14 +604,16 @@ syn:coveredProcedures rdf:type owl:DatatypeProperty ;
 syn:currentIllnessDate rdf:type owl:DatatypeProperty ;
                        rdfs:subPropertyOf syn:claimDataProperty ;
                        rdfs:domain syn:Claim ;
-                       rdfs:range xsd:date .
+                       rdfs:range xsd:dateTime ;
+                       rdfs:comment "UTC timestamp (timezone-aware xsd:dateTime) of the illness onset associated with the claim, matching Synthea CSVExporter ISO-8601 UTC output." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#date
 syn:date rdf:type owl:DatatypeProperty ;
          rdfs:subPropertyOf syn:supplyDataProperty ;
          rdfs:domain syn:Supply ;
-         rdfs:range xsd:date .
+         rdfs:range xsd:date ;
+         rdfs:comment "Calendar date (YYYY-MM-DD) when the supply was provided." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#dateTime
@@ -621,15 +627,16 @@ syn:dateTime rdf:type owl:DatatypeProperty ;
                                          syn:Observation
                                        )
                          ] ;
-             rdfs:range xsd:dateTimeStamp .
+             rdfs:range xsd:dateTime ;
+             rdfs:comment "UTC timestamp (timezone-aware xsd:dateTime; chosen over xsd:dateTimeStamp for RDFLib and pySHACL interoperability with explicit SHACL timezone validation)." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#departmentId
 syn:departmentId rdf:type owl:DatatypeProperty ;
                  rdfs:subPropertyOf syn:claimDataProperty ;
                  rdfs:domain syn:Claim ;
-                 rdfs:range syn:urn:uuid ;
-                 rdfs:comment "Placeholder for department." .
+                 rdfs:range xsd:integer ;
+                 rdfs:comment "Numeric department identifier exported as an integer in Synthea claims.csv." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#description
@@ -669,7 +676,8 @@ syn:deviceDataProperty rdf:type owl:DatatypeProperty ;
 syn:dispense rdf:type owl:DatatypeProperty ;
              rdfs:subPropertyOf syn:medicationDataProperty ;
              rdfs:domain syn:Medication ;
-             rdfs:range xsd:float .
+             rdfs:range xsd:integer ;
+             rdfs:comment "Discrete integer count of medication dispenses." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#encounterClass
@@ -725,7 +733,8 @@ syn:encounters rdf:type owl:DatatypeProperty ;
 syn:endYear rdf:type owl:DatatypeProperty ;
             rdfs:subPropertyOf syn:payerTransitionDataProperty ;
             rdfs:domain syn:PayerTransition ;
-            rdfs:range xsd:date .
+            rdfs:range xsd:dateTime ;
+            rdfs:comment "End of payer coverage period as a timezone-aware UTC xsd:dateTime from Synthea payer_transitions.csv END_DATE. Legacy property IRI syn:endYear is retained for backward compatibility even though Synthea exports full UTC timestamps rather than year-only values." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#ethnicity
@@ -758,14 +767,16 @@ syn:gender rdf:type owl:DatatypeProperty ;
 syn:healthcareCoverage rdf:type owl:DatatypeProperty ;
                        rdfs:subPropertyOf syn:patientDataProperty ;
                        rdfs:domain syn:Patient ;
-                       rdfs:range xsd:float .
+                       rdfs:range xsd:decimal ;
+                       rdfs:comment "The exact monetary total lifetime healthcare coverage for the patient." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#healthcareExpense
 syn:healthcareExpense rdf:type owl:DatatypeProperty ;
                       rdfs:subPropertyOf syn:patientDataProperty ;
                       rdfs:domain syn:Patient ;
-                      rdfs:range xsd:float .
+                      rdfs:range xsd:decimal ;
+                      rdfs:comment "The exact monetary total lifetime healthcare expenses for the patient." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#id
@@ -808,7 +819,8 @@ syn:immunizationDataProperty rdf:type owl:DatatypeProperty ;
 syn:income rdf:type owl:DatatypeProperty ;
            rdfs:subPropertyOf syn:patientDataProperty ;
            rdfs:domain syn:Patient ;
-           rdfs:range xsd:float .
+           rdfs:range xsd:integer ;
+           rdfs:comment "Annual household income of the patient, exported as an integer in Synthea patients.csv." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#instanceUid
@@ -898,8 +910,8 @@ syn:patientDataProperty rdf:type owl:DatatypeProperty ;
 syn:patientDepartmentId rdf:type owl:DatatypeProperty ;
                         rdfs:subPropertyOf syn:claimDataProperty ;
                         rdfs:domain syn:Claim ;
-                        rdfs:range syn:urn:uuid ;
-                        rdfs:comment "Placeholder for patient department." .
+                        rdfs:range xsd:integer ;
+                        rdfs:comment "Numeric patient department identifier exported as an integer in Synthea claims.csv." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#patientId
@@ -947,7 +959,8 @@ syn:payerCoverage rdf:type owl:DatatypeProperty ;
                                               syn:Medication
                                             )
                               ] ;
-                  rdfs:range xsd:float .
+                  rdfs:range xsd:decimal ;
+                  rdfs:comment "The exact monetary amount covered by the payer for the encounter or medication." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#payerDataProperty
@@ -1030,8 +1043,8 @@ syn:providerId rdf:type owl:DatatypeProperty ;
 syn:qolsAvg rdf:type owl:DatatypeProperty ;
             rdfs:subPropertyOf syn:payerDataProperty ;
             rdfs:domain syn:Payer ;
-            rdfs:range xsd:integer ;
-            rdfs:comment "The average Quality of Life Scores (QOLS) for all patients enrolled with this Payer during the entire simulation." .
+            rdfs:range xsd:decimal ;
+            rdfs:comment "The average Quality of Life Scores (QOLS) for all patients enrolled with this Payer during the entire simulation, represented as an exact fractional xsd:decimal." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#quantity
@@ -1071,8 +1084,8 @@ syn:revenue rdf:type owl:DatatypeProperty ;
                                         syn:Payer
                                       )
                         ] ;
-            rdfs:range xsd:float ;
-            rdfs:comment "The monetary revenue of the Payer during the entire simulation." .
+            rdfs:range xsd:decimal ;
+            rdfs:comment "The exact monetary revenue of the Organization or Payer during the entire simulation." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#seriesUid
@@ -1086,7 +1099,8 @@ syn:seriesUid rdf:type owl:DatatypeProperty ;
 syn:serviceDate rdf:type owl:DatatypeProperty ;
                 rdfs:subPropertyOf syn:claimDataProperty ;
                 rdfs:domain syn:Claim ;
-                rdfs:range xsd:date .
+                rdfs:range xsd:dateTime ;
+                rdfs:comment "UTC timestamp (timezone-aware xsd:dateTime) when the billed service occurred, matching Synthea CSVExporter ISO-8601 UTC output." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#sopCode
@@ -1118,6 +1132,14 @@ syn:ssn rdf:type owl:DatatypeProperty ;
         rdfs:range rdf:PlainLiteral .
 
 
+###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#start
+syn:start rdf:type owl:DatatypeProperty ;
+          rdfs:subPropertyOf syn:carePlanDataProperty ;
+          rdfs:domain syn:CarePlan ;
+          rdfs:range xsd:date ;
+          rdfs:comment "Calendar date (YYYY-MM-DD) when the care plan started." .
+
+
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#startDate
 syn:startDate rdf:type owl:DatatypeProperty ;
               rdfs:subPropertyOf syn:allergyDataProperty ,
@@ -1129,7 +1151,8 @@ syn:startDate rdf:type owl:DatatypeProperty ;
                                           syn:Condition
                                         )
                           ] ;
-              rdfs:range xsd:date .
+              rdfs:range xsd:date ;
+              rdfs:comment "Calendar date (YYYY-MM-DD) when the allergy or condition started." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#startDateTime
@@ -1145,14 +1168,16 @@ syn:startDateTime rdf:type owl:DatatypeProperty ;
                                               syn:Procedure
                                             )
                               ] ;
-                  rdfs:range xsd:dateTimeStamp .
+                  rdfs:range xsd:dateTime ;
+                  rdfs:comment "UTC start timestamp (timezone-aware xsd:dateTime; chosen over xsd:dateTimeStamp for RDFLib and pySHACL interoperability with explicit SHACL timezone validation)." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#startYear
 syn:startYear rdf:type owl:DatatypeProperty ;
               rdfs:subPropertyOf syn:payerTransitionDataProperty ;
               rdfs:domain syn:PayerTransition ;
-              rdfs:range xsd:date .
+              rdfs:range xsd:dateTime ;
+              rdfs:comment "Start of payer coverage period as a timezone-aware UTC xsd:dateTime from Synthea payer_transitions.csv START_DATE. Legacy property IRI syn:startYear is retained for backward compatibility even though Synthea exports full UTC timestamps rather than year-only values." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#state
@@ -1191,14 +1216,16 @@ syn:system rdf:type owl:DatatypeProperty ;
 syn:totalClaimCost rdf:type owl:DatatypeProperty ;
                    rdfs:subPropertyOf syn:encounterDataProperty ;
                    rdfs:domain syn:Encounter ;
-                   rdfs:range xsd:float .
+                   rdfs:range xsd:decimal ;
+                   rdfs:comment "The exact monetary total claim cost of the encounter." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#totalCost
 syn:totalCost rdf:type owl:DatatypeProperty ;
               rdfs:subPropertyOf syn:medicationDataProperty ;
               rdfs:domain syn:Medication ;
-              rdfs:range xsd:float .
+              rdfs:range xsd:decimal ;
+              rdfs:comment "The exact monetary total cost of the medication across all dispenses." .
 
 
 ###  https://knacc.umbc.edu/dae-young/kim/ontologies/synthea#type
@@ -1271,7 +1298,12 @@ syn:utilization rdf:type owl:DatatypeProperty ;
 syn:value rdf:type owl:DatatypeProperty ;
           rdfs:subPropertyOf syn:observationDataProperty ;
           rdfs:domain syn:Observation ;
-          rdfs:range rdf:PlainLiteral .
+          rdfs:range [ rdf:type rdfs:Datatype ;
+                       owl:unionOf ( rdf:PlainLiteral
+                                     xsd:decimal
+                                   )
+                     ] ;
+          rdfs:comment "Observation value: xsd:decimal when syn:type is 'numeric', or rdf:PlainLiteral when syn:type is 'text'." .
 
 
 #################################################################
