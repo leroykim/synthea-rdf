@@ -37,3 +37,6 @@ packages = ["synthea_rdf", "dua", "trustscore", "abstract"]
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+
+[tool.pyrefly]
+python-interpreter-path = ".venv/bin/python"

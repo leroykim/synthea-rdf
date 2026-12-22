@@ -1,5 +1,8 @@
 reports/
 
+# Mac OS files
+.DS_Store
+
 # Dissertation experiment files
 csv/
 dev/
